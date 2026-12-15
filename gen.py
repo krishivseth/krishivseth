@@ -2,7 +2,8 @@
 
 A pixel-art room for the header, then flat navy cards with pixel-font labels.
 Everything is static SVG with a little CSS animation (GitHub strips scripts and
-external fonts), drawn at the width GitHub shows it (about 860 px).
+external fonts), drawn at the width GitHub shows it (about 860 px). Every panel also gets a phone
+version (m-*.svg, 320 px wide) that the README swaps in on narrow screens.
 Data is real: contributions, commits, languages and New York weather are
 fetched when this runs, with the last copies kept in *.json for offline runs.
 Run: python3 gen.py
@@ -10,7 +11,7 @@ Run: python3 gen.py
 import base64, datetime, hashlib, html, json, math, os, pathlib, random, textwrap, urllib.request
 
 HERE = pathlib.Path(__file__).parent
-OUT = HERE / "assets-v9"
+OUT = HERE / "assets-v10"
 USER = "krishivseth"
 MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace"
 SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
@@ -18,7 +19,11 @@ BG, BORDER, INSET, LINE2 = "#0d1320", "#1e2638", "#121a2b", "#243049"
 TEXT, BODY, MUTED, DIM = "#f0f6fc", "#c9d1d9", "#8b949e", "#5d6675"
 GREEN, SGREEN, SBLUE = "#4ade80", "#4ade80", "#79b8ff"
 E = lambda s: html.escape(str(s), quote=True)
-W, HALF = 860, 424
+W, HALF, GUT = 860, 424, 6  # two half cards sit flush in a row; each carries a GUT-wide clear strip on its inner edge
+PW, PHALF = 320, 154  # phone layout: the README column is about 290-350 px wide there
+# Phone art is used wherever the README column is narrower than about 520 px: phones, and the
+# two-column profile layout on small tablets and narrow desktop windows.
+PHONE_MQ = "(max-width: 600px), (min-width: 768px) and (max-width: 900px)"
 
 _G = """A 01110 10001 10001 11111 10001 10001 10001|B 11110 10001 10001 11110 10001 10001 11110|C 01111 10000 10000 10000 10000 10000 01111
 D 11110 10001 10001 10001 10001 10001 11110|E 11111 10000 10000 11110 10000 10000 11111|F 11111 10000 10000 11110 10000 10000 10000
@@ -74,22 +79,24 @@ def chip(x, y, s, fg=BODY, size=10.5):
     return f'<rect x="{x}" y="{y}" width="{w}" height="22" rx="3" fill="{INSET}" stroke="{LINE2}"/>' + t(x + w / 2, y + 15, s, size, fg, "bold", "middle"), w
 
 
-def card(name, w, h, body, label=None, right=None, style=""):
-    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{E(label or name)}">',
+def card(name, w, h, body, label=None, right=None, style="", lx=20, side=None):
+    """side: 'l' or 'r' for a half card, which adds the clear strip on its inner edge."""
+    full, off = w + (GUT if side else 0), (GUT if side == "r" else 0)
+    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{full}" height="{h}" viewBox="{-off} 0 {full} {h}" role="img" aria-label="{E(label or name)}">',
            f'<style>{style}@media (prefers-reduced-motion: reduce){{*{{animation:none!important}}}}</style>' if style else "",
            f'<rect x="0.5" y="0.5" width="{w-1}" height="{h-1}" rx="6" fill="{BG}" stroke="{BORDER}"/>']
     if label:
-        svg.append(pix(20, 18, "> " + label, 2, GREEN))
+        svg.append(pix(lx, 18, "> " + label, 2, GREEN))
     if right:
-        svg.append(t(w - 20, 30, right, 10.5, MUTED, anchor="end"))
+        svg.append(t(w - lx, 30, right, 10.5, MUTED, anchor="end"))
     svg += body + ["</svg>"]
     (OUT / f"{name}.svg").write_text("\n".join(x for x in svg if x))
 
 
-def heading(name, label):
-    w, h = W, 40
+def heading(name, label, w=W, prefix=""):
+    h = 40
     x = 4 + pw("> " + label, 3) + 18
-    (OUT / f"h-{name}.svg").write_text(
+    (OUT / f"{prefix}h-{name}.svg").write_text(
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{E(label)}">'
         + pix(4, 9, "> " + label, 3, GREEN) + f'<line x1="{x}" y1="20" x2="{w - 4}" y2="20" stroke="{LINE2}" stroke-width="2" stroke-dasharray="2 6"/></svg>')
 
@@ -161,6 +168,9 @@ def weather():
 
 
 LANG_COLORS = {"Qwen-VL": "#a78bfa", "Full-stack": "#f472b6", "AI agents": "#4ade80", "Python": "#3572A5", "TypeScript": "#3178c6", "JavaScript": "#f1e05a", "Go": "#00ADD8", "HTML": "#e34c26", "Jupyter Notebook": "#DA5B0B", "Processing": "#0096D8", "Java": "#b07219", "Rust": "#dea584", "C++": "#f34b7d"}
+
+
+ROOM_CROP = (58, 100)  # phone view of the room: first column and width, in room pixels (the desk)
 
 
 def pixel_room():
@@ -288,12 +298,15 @@ def pixel_room():
              f".drift{{animation:drift 40s linear infinite}}@keyframes drift{{from{{transform:translateX(-{20*U}px)}}to{{transform:translateX({50*U}px)}}}}"
              f".vac{{animation:vac 18s ease-in-out infinite alternate}}@keyframes vac{{from{{transform:translateX({56*U}px)}}to{{transform:translateX({178*U}px)}}}}"
              "@media (prefers-reduced-motion: reduce){*{animation:none!important}}")
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="A pixel-art room: Krishiv Seth\'s desk, with his latest commits on the monitor">'
-           f'<style>{style}</style><defs><clipPath id="room"><rect width="{w}" height="{h}" rx="6"/></clipPath>'
-           '<linearGradient id="glare" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.07"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>'
-           f'<g clip-path="url(#room)" shape-rendering="crispEdges">{"".join(o)}</g>'
-           f'<rect x="0.5" y="0.5" width="{w-1}" height="{h-1}" rx="6" fill="none" stroke="#1e2638"/></svg>')
-    (OUT / "room.svg").write_text(svg)
+    def frame(vx, vw):
+        """The room seen through a window vw px wide starting at vx: the whole room, or a crop for phones."""
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{vw}" height="{h}" viewBox="{vx} 0 {vw} {h}" role="img" aria-label="A pixel-art room: Krishiv Seth\'s desk, with his latest commits on the monitor">'
+                f'<style>{style}</style><defs><clipPath id="room"><rect x="{vx}" width="{vw}" height="{h}" rx="6"/></clipPath>'
+                '<linearGradient id="glare" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.07"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>'
+                f'<g clip-path="url(#room)" shape-rendering="crispEdges">{"".join(o)}</g>'
+                f'<rect x="{vx + 0.5}" y="0.5" width="{vw-1}" height="{h-1}" rx="6" fill="none" stroke="#1e2638"/></svg>')
+    (OUT / "room.svg").write_text(frame(0, w))
+    (OUT / "m-room.svg").write_text(frame(ROOM_CROP[0] * U, ROOM_CROP[1] * U))
     return kind, day, langs
 
 
@@ -326,6 +339,20 @@ def about():
                 f'<image href="data:image/png;base64,{av}" x="{w - 118}" y="42" width="88" height="88" style="image-rendering:pixelated"/>')
     card("about", w, h, body, "ABOUT")
 
+    sub = f"New York · OSIRIS Lab · 5x hackathon winner · {user.get('public_repos', 30)} repositories"
+    body = [f'<rect x="16" y="46" width="68" height="68" fill="#fff"/><rect x="18" y="48" width="64" height="64" fill="{BG}"/>'
+            f'<image href="data:image/png;base64,{av}" x="20" y="50" width="60" height="60" style="image-rendering:pixelated"/>',
+            t(98, 70, "Krishiv Seth", 21, TEXT, "bold", family=SANS)]
+    for i, ln in enumerate(textwrap.wrap("Software & security engineer, AI builder.", 30)):
+        body.append(t(98, 90 + i * 15, ln, 11.5, BODY))
+    y = 138
+    for ln in textwrap.wrap("CS @ NYU Courant '27, Data Science minor. Security software engineering at Clear Street.", 41):
+        body.append(t(16, y, ln, 11.5, BODY)); y += 16
+    y += 6
+    for ln in textwrap.wrap(sub, 45):
+        body.append(t(16, y, ln, 10.5, MUTED)); y += 15
+    card("m-about", PW, y, body, "ABOUT", lx=16)
+
 
 def stats(days):
     w, h = W, 76
@@ -336,6 +363,11 @@ def stats(days):
         x = 24 + i * (w - 48) / 4
         body.append(pix(x, 16, v, 3, TEXT)); body.append(pix(x, 46, k, 2, MUTED))
     card("stats", w, h, body)
+    body = []
+    for i, (v, k) in enumerate(items):
+        x, y = 20 + (i % 2) * 146, 18 + (i // 2) * 58
+        body.append(pix(x, y, v, 3, TEXT)); body.append(pix(x, y + 30, k, 1.5, MUTED))
+    card("m-stats", PW, 132, body)
 
 
 def button(name, label, key, color):
@@ -344,6 +376,14 @@ def button(name, label, key, color):
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="38" viewBox="0 0 {w} 38" role="img" aria-label="{E(label)}">'
         f'<rect x="0.5" y="0.5" width="{w-1}" height="37" rx="4" fill="{BG}" stroke="{LINE2}"/><rect x="13" y="16" width="6" height="6" fill="{color}"/>'
         + t(28, 23, key, 11, DIM) + t(28 + cw(key, 11) + 8, 23, label, 12, color, "bold") + "</svg>")
+
+
+def button_m(name, key, color):
+    w = int(cw(key, 12) + 40)
+    (OUT / f"m-btn-{name}.svg").write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="38" viewBox="0 0 {w} 38" role="img" aria-label="{E(key)}">'
+        f'<rect x="0.5" y="0.5" width="{w-1}" height="37" rx="4" fill="{BG}" stroke="{LINE2}"/><rect x="13" y="16" width="6" height="6" fill="{color}"/>'
+        + t(28, 23, key, 12, color, "bold") + "</svg>")
 
 
 # ================================================================ projects
@@ -374,7 +414,7 @@ PROJECTS = [
 ]
 
 
-def project(slug, name, desc, note, lang, wide=False):
+def project(slug, name, desc, note, lang, wide=False, side=None):
     w, h = (W if wide else HALF), 124
     body = [identicon(14, 14, 68, name), t(96, 30, name, 13, TEXT, "bold")]
     lines = textwrap.wrap(desc, 108 if wide else 46)
@@ -386,7 +426,40 @@ def project(slug, name, desc, note, lang, wide=False):
     lw = cw(lang, 10.5)
     body.append(f'<rect x="{w - 30 - lw:.0f}" y="{h - 23}" width="9" height="9" fill="{LANG_COLORS.get(lang, "#8b949e")}"/>')
     body.append(t(w - 16, h - 14, lang, 10.5, MUTED, anchor="end"))
-    card(slug, w, h, body)
+    card(slug, w, h, body, side=side)
+
+
+# Phone tiles are half the README column, so they carry a short tagline and note instead.
+PHONE = {
+    "orchard": ("Distributed inference on Apple Silicon", "top 10% at YC"),
+    "eventlake": ("Point-in-time store for market and macro data", "7 data feeds"),
+    "ouroboros": ("Runtime detection for MCP tool calls", "MCP security"),
+    "rent": ("Hidden rental costs in NYC and SF", "2x grand prize"),
+    "trevor": ("Phone-callable multi-agent trading assistant", "multi-agent"),
+    "plop": ("Rooms into 2D and 3D interior designs", "YC grand prize"),
+    "yieldly": ("Farm-to-table supply platform", "Antler grand prize"),
+    "nutrimap": ("Meal-picking agent over NYC menus", "people's choice"),
+}
+
+
+def project_m(slug, name, desc, note, lang, wide=False, side=None):
+    sq = lambda w, y: f'<rect x="{w - 23}" y="{y}" width="9" height="9" fill="{LANG_COLORS.get(lang, "#8b949e")}"/>'
+    if wide:
+        w = PW
+        body = [identicon(14, 14, 44, name), t(70, 32, name, 14, TEXT, "bold"), t(70, 50, note, 10.5, GREEN, "bold"),
+                sq(w, 21) , t(w - 28, 30, lang, 10, MUTED, anchor="end")]
+        lines = textwrap.wrap(desc, 43)
+        for i, ln in enumerate(lines):
+            body.append(t(16, 82 + i * 15, ln, 11, "#9aa4b2"))
+        card("m-" + slug, w, 82 + len(lines) * 15 + 4, body)
+        return
+    w, h = PHALF, 142
+    tag, short = PHONE[slug]
+    body = [identicon(12, 12, 30, name), sq(w, 12), t(12, 62, name, 12.5, TEXT, "bold")]
+    for i, ln in enumerate(textwrap.wrap(tag, 20)[:3]):
+        body.append(t(12, 80 + i * 14, ln, 11, "#9aa4b2"))
+    body.append(pix(12, h - 21, "+", 1.5, GREEN)); body.append(t(25, h - 12, short, 10, GREEN, "bold"))
+    card("m-" + slug, w, h, body, side=side)
 
 
 # ================================================================ experience
@@ -417,42 +490,66 @@ def experience():
             body.append(t(150, y + 19 + j * 16, ln, 11, "#9aa4b2"))
     card("experience", w, h, body, "EXPERIENCE", right="6 internships · 2024 - 2026")
 
+    rows, y = [], 66
+    for when, co, role, hl in ROLES:
+        lines = textwrap.wrap(hl, 41)
+        rows.append((y, when, co, role, lines))
+        y += 51 + len(lines) * 15 + 14
+    h = y - 8
+    body = [f'<line x1="19" y1="54" x2="19" y2="{h-16}" stroke="{LINE2}" stroke-width="2" stroke-dasharray="2 4"/>']
+    for y, when, co, role, lines in rows:
+        body.append(f'<rect x="15" y="{y-10}" width="8" height="8" fill="{GREEN}" shape-rendering="crispEdges"/>')
+        body.append(t(34, y, co, 13.5, TEXT, "bold")); body.append(t(34, y + 17, role, 11, SBLUE)); body.append(t(34, y + 32, when, 10.5, MUTED))
+        for j, ln in enumerate(lines):
+            body.append(t(34, y + 51 + j * 15, ln, 11, "#9aa4b2"))
+    card("m-experience", PW, h, body, "EXPERIENCE", right="2024 - 2026", lx=16)
+
 
 # ================================================================ skills, research, hackathons, activity
-def skills():
-    w, h = HALF, 376
+def skills(name, w, cols, pad):
     groups = [("LANGUAGES", ["Python", "Go", "TypeScript", "SQL", "Java", "C++", "Rust", "Bash"]),
               ("BACKEND + INFRA", ["PostgreSQL", "Neo4j", "Kinesis", "Spark", "FastAPI", "AWS", "Kubernetes", "Docker", "Terraform"]),
               ("AI + ML", ["LLM agents", "MCP", "RAG", "LLM evals", "PyTorch", "Apple MLX", "LoRA", "XGBoost"]),
               ("SECURITY", ["AppSec", "DevSecOps", "MCP security", "detections"])]
-    body, y = [], 54
-    for k, items in groups:
-        body.append(pix(22, y, k, 1.5, SBLUE)); y += 20
-        x = 22
-        for it in items:
-            wd = int(cw(it, 10.5) + 16)
-            if x + wd > w - 18:
-                x = 22; y += 27
-            ch, _ = chip(x, y, it); body.append(ch); x += wd + 6
-        y += 40
-    card("skills", w, h, body, "SKILLS")
+    gap = 20
+    colw, per, body, ends = (w - 2 * pad + gap) / cols, math.ceil(len(groups) / cols), [], []
+    for ci in range(cols):
+        x0, y = pad + ci * colw, 54
+        for k, items in groups[ci * per:(ci + 1) * per]:
+            body.append(pix(x0, y, k, 1.5, SBLUE)); y += 20
+            x = x0
+            for it in items:
+                wd = int(cw(it, 10.5) + 16)
+                if x + wd > x0 + colw - gap:
+                    x = x0; y += 27
+                ch, _ = chip(round(x), y, it); body.append(ch); x += wd + 6
+            y += 40
+        ends.append(y)
+    card(name, w, max(ends) - 4, body, "SKILLS", lx=pad if cols == 1 else 20)
 
 
-def research():
-    w, h = HALF, 376
+def research(name, w, cols, pad):
     items = [("OSIRIS Lab, NYU", "lead · 2025 - now", "Consensus dynamics in decentralized AI training: a Bittensor testnet subnet to study how Yuma Consensus weights honest and adversarial miners."),
              ("AI in Education VIP, NYU", "lead · 2026", "LoRA DeBERTa-v3 detector for AI-written text. Cut false positives on human prose from 60% to 24%."),
              ("Harvard Business School & NYU", "2024 - 2025", "GNNs and NLP models for group behavior research across 20M+ X profiles."),
              ("NYU Langone Health", "2024 - 2025", "Data infrastructure for neuroscience research.")]
+    gap, stack = 24, cols == 1  # on one column the dates go under the title so long titles never collide
+    colw = (w - 2 * pad + gap) / cols
+    chars = int((colw - gap - 14) / 6.4)
     body, y = [], 68
-    for k, when, v in items:
-        lines = textwrap.wrap(v, 54)[:3]
-        body.append(f'<rect x="22" y="{y-11}" width="3" height="{17 + len(lines)*15}" fill="{GREEN}" shape-rendering="crispEdges"/>')
-        body.append(t(36, y, k, 12, TEXT, "bold")); body.append(t(w - 18, y, when, 10, MUTED, anchor="end"))
-        for j, ln in enumerate(lines):
-            body.append(t(36, y + 17 + j * 15, ln, 10.5, "#9aa4b2"))
-        y += 30 + len(lines) * 15 + 12
-    card("research", w, h, body, "RESEARCH")
+    for r in range(0, len(items), cols):
+        row = [(k, when, textwrap.wrap(v, chars)) for k, when, v in items[r:r + cols]]
+        n = max(len(lines) for _, _, lines in row)
+        top = 17 + (15 if stack else 0)
+        for ci, (k, when, lines) in enumerate(row):
+            x = pad + ci * colw
+            body.append(f'<rect x="{x:g}" y="{y-11}" width="3" height="{top + len(lines)*15}" fill="{GREEN}" shape-rendering="crispEdges"/>')
+            body.append(t(x + 14, y, k, 12, TEXT, "bold"))
+            body.append(t(x + 14, y + 15, when, 10, MUTED) if stack else t(x + colw - gap, y, when, 10, MUTED, anchor="end"))
+            for j, ln in enumerate(lines):
+                body.append(t(x + 14, y + top + j * 15, ln, 10.5 if not stack else 11, "#9aa4b2"))
+        y += top + 13 + n * 15 + 12
+    card(name, w, y - 16, body, "RESEARCH", lx=pad if cols == 1 else 20)
 
 
 def trophy(x, y, u=3):
@@ -472,6 +569,14 @@ def awards():
         body.append(trophy(x + colw - 46, 62)); body.append(pix(x + 12, 64, k, 1.5 if len(k) < 12 else 1.1, "#fbbf24"))
         body.append(t(x + 12, 100, v, 11.5, TEXT, "bold")); body.append(t(x + 12, 118, p, 10.5, MUTED))
     card("awards", w, h, body, "HACKATHONS", right="5 wins")
+
+    body = []
+    for i, (k, v, p) in enumerate(wins):
+        y = 50 + i * 50
+        body.append(f'<rect x="16" y="{y}" width="{PW - 32}" height="42" rx="4" fill="{INSET}" stroke="{LINE2}"/>')
+        body.append(trophy(26, y + 10)); body.append(t(62, y + 18, v, 12, TEXT, "bold")); body.append(t(62, y + 33, p, 10.5, MUTED))
+        body.append(pix(PW - 26 - pw(k, 1.1), y + 25, k, 1.1, "#fbbf24"))
+    card("m-awards", PW, 50 + 5 * 50 + 8, body, "HACKATHONS", right="5 wins", lx=16)
 
 
 def activity(days):
@@ -497,6 +602,29 @@ def activity(days):
     body.append(t(x0, h - 14, f"real contribution data · updated {datetime.date.fromisoformat(days[-1]['date']).strftime('%b %-d, %Y').lower()}", 10, DIM))
     card("activity", w, h, body, "ACTIVITY", right="last 52 weeks")
 
+    weeks = 26  # a phone fits half a year of columns at a readable size
+    first = (len(days) - 1 + lead) // 7 - weeks + 1
+    px0 = (PW - (weeks * step - 2)) // 2
+    body, last_month = [f'<g shape-rendering="crispEdges">'], None
+    for i, d in enumerate(days):
+        c, r = divmod(i + lead, 7)
+        c -= first
+        date = datetime.date.fromisoformat(d["date"])
+        if r == 0 and date.month != last_month:
+            if last_month is not None and 0 <= c < weeks - 2:
+                body.append(pix(px0 + c * step, y0 - 14, date.strftime("%b"), 1, DIM))
+            last_month = date.month
+        if c >= 0:
+            body.append(f'<rect x="{px0 + c*step}" y="{y0 + r*step}" width="{cell}" height="{cell}" fill="{lv[min(int(d["level"]), 4)]}"/>')
+    body.append("</g>")
+    sy = y0 + 7 * step + 20
+    for i, (k, v) in enumerate([("THIS YEAR", f"{total:,}"), ("BEST STREAK", f"{longest} days"), ("ACTIVE DAYS", f"{active}"), ("BEST DAY", f"{best}")]):
+        cx, cy = px0 + (i % 2) * 146, sy + (i // 2) * 54
+        body.append(pix(cx, cy, k, 1.5, MUTED)); body.append(t(cx, cy + 32, v, 17, TEXT, "bold", family=SANS))
+    ph = sy + 2 * 54 + 22
+    body.append(t(px0, ph - 13, f"real data · updated {datetime.date.fromisoformat(days[-1]['date']).strftime('%b %-d, %Y').lower()}", 10, DIM))
+    card("m-activity", PW, ph, body, "ACTIVITY", right="last 26 weeks", lx=16)
+
 
 if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
@@ -505,11 +633,15 @@ if __name__ == "__main__":
     days = contributions()
     print("room:", pixel_room())
     about(); stats(days)
-    heading("projects", "PROJECTS")
+    heading("projects", "PROJECTS"); heading("projects", "PROJECTS", PW, "m-")
     for i, p in enumerate(PROJECTS):
-        project(*p, wide=(i == 0))
-    experience(); skills(); research(); awards(); activity(days)
+        side = None if i == 0 else "lr"[(i - 1) % 2]
+        project(*p, wide=(i == 0), side=side); project_m(*p, wide=(i == 0), side=side)
+    experience(); awards(); activity(days)
+    skills("skills", W, 2, 22); skills("m-skills", PW, 1, 16)
+    research("research", W, 2, 22); research("m-research", PW, 1, 16)
     button("web", "krishivseth.com", "web", GREEN)
     button("linkedin", "in/krishiv-seth", "linkedin", SBLUE)
     button("email", "ks7118@nyu.edu", "email", TEXT)
+    button_m("web", "website", GREEN); button_m("linkedin", "linkedin", SBLUE); button_m("email", "email", TEXT)
     print("generated", len(list(OUT.glob("*.svg"))), "->", OUT)
