@@ -1,401 +1,515 @@
-"""krishivOS-styled SVG panels for the GitHub profile README.
+"""Pixel-studio styled SVG panels for the GitHub profile README.
 
-Everything is static SVG (GitHub strips scripts and external fonts). The look
-matches krishivseth.com: near-black surfaces, hairline borders, tonal
-gradients instead of glows, macOS-style windows, JetBrains-ish monospace.
+A pixel-art room for the header, then flat navy cards with pixel-font labels.
+Everything is static SVG with a little CSS animation (GitHub strips scripts and
+external fonts), drawn at the width GitHub shows it (about 860 px).
+Data is real: contributions, commits, languages and New York weather are
+fetched when this runs, with the last copies kept in *.json for offline runs.
 Run: python3 gen.py
 """
-import html, math, pathlib, random, textwrap
+import base64, datetime, hashlib, html, json, math, os, pathlib, random, textwrap, urllib.request
 
-OUT = pathlib.Path(__file__).parent / "assets-v7"
-OUT.mkdir(exist_ok=True)
+HERE = pathlib.Path(__file__).parent
+OUT = HERE / "assets-v9"
+USER = "krishivseth"
 MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace"
 SANS = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif"
-BG, CARD, LINE, LINE2 = "#0a0a0a", "#0e0e0e", "#242424", "#333333"
-TEXT, MUTED, DIM = "#f0f0f0", "#a3a3a3", "#6b6b6b"
-GREEN, BLUE, ORANGE, PURPLE, RED = "#22c55e", "#60a5fa", "#f97316", "#a855f7", "#ef4444"
-SGREEN, SBLUE, SORANGE, SPURPLE, SRED, SPINK = "#34d17a", "#6fb0ff", "#fb923c", "#c084fc", "#f87171", "#f472b6"
-SOFT = {GREEN: SGREEN, BLUE: SGREEN, ORANGE: SGREEN, PURPLE: SGREEN, RED: SGREEN, "#ec4899": SGREEN}
-BODY = "#dedede"
+BG, BORDER, INSET, LINE2 = "#0d1320", "#1e2638", "#121a2b", "#243049"
+TEXT, BODY, MUTED, DIM = "#f0f6fc", "#c9d1d9", "#8b949e", "#5d6675"
+GREEN, SGREEN, SBLUE = "#4ade80", "#4ade80", "#79b8ff"
 E = lambda s: html.escape(str(s), quote=True)
-W = 1208  # full row width; GitHub scales it down
+W, HALF = 860, 424
+
+_G = """A 01110 10001 10001 11111 10001 10001 10001|B 11110 10001 10001 11110 10001 10001 11110|C 01111 10000 10000 10000 10000 10000 01111
+D 11110 10001 10001 10001 10001 10001 11110|E 11111 10000 10000 11110 10000 10000 11111|F 11111 10000 10000 11110 10000 10000 10000
+G 01111 10000 10000 10011 10001 10001 01111|H 10001 10001 10001 11111 10001 10001 10001|I 11111 00100 00100 00100 00100 00100 11111
+J 00111 00010 00010 00010 00010 10010 01100|K 10001 10010 10100 11000 10100 10010 10001|L 10000 10000 10000 10000 10000 10000 11111
+M 10001 11011 10101 10101 10001 10001 10001|N 10001 11001 10101 10011 10001 10001 10001|O 01110 10001 10001 10001 10001 10001 01110
+P 11110 10001 10001 11110 10000 10000 10000|Q 01110 10001 10001 10001 10101 10010 01101|R 11110 10001 10001 11110 10100 10010 10001
+S 01111 10000 10000 01110 00001 00001 11110|T 11111 00100 00100 00100 00100 00100 00100|U 10001 10001 10001 10001 10001 10001 01110
+V 10001 10001 10001 10001 10001 01010 00100|W 10001 10001 10001 10101 10101 11011 10001|X 10001 10001 01010 00100 01010 10001 10001
+Y 10001 10001 01010 00100 00100 00100 00100|Z 11111 00001 00010 00100 01000 10000 11111|0 01110 10001 10011 10101 11001 10001 01110
+1 00100 01100 00100 00100 00100 00100 01110|2 01110 10001 00001 00010 00100 01000 11111|3 11110 00001 00001 01110 00001 00001 11110
+4 00010 00110 01010 10010 11111 00010 00010|5 11111 10000 11110 00001 00001 10001 01110|6 00110 01000 10000 11110 10001 10001 01110
+7 11111 00001 00010 00100 01000 01000 01000|8 01110 10001 10001 01110 10001 10001 01110|9 01110 10001 10001 01111 00001 00010 01100
+> 10000 01000 00100 00010 00100 01000 10000|, 00000 00000 00000 00000 00000 00100 01000|. 00000 00000 00000 00000 00000 00000 00100
+- 00000 00000 00000 11111 00000 00000 00000|/ 00001 00001 00010 00100 01000 10000 10000|+ 00000 00100 00100 11111 00100 00100 00000
+' 00100 00100 00000 00000 00000 00000 00000|! 00100 00100 00100 00100 00100 00000 00100|? 01110 10001 00001 00010 00100 00000 00100"""
+FONT = {g.split()[0]: g.split()[1:] for row in _G.splitlines() for g in row.split("|")}
+FONT[" "] = ["00000"] * 7
 
 
-def t(x, y, s, size=12, fill=TEXT, weight="normal", anchor="start", family=MONO, extra=""):
-    return f'<text x="{x}" y="{y}" font-family="{family}" font-size="{size}" font-weight="{weight}" fill="{fill}" text-anchor="{anchor}" {extra}>{E(s)}</text>'
+def t(x, y, s, size=12, fill=TEXT, weight="normal", anchor="start", extra="", family=MONO):
+    return f'<text x="{x:.1f}" y="{y:.1f}" font-family="{family}" font-size="{size}" font-weight="{weight}" fill="{fill}" text-anchor="{anchor}" {extra}>{E(s)}</text>'
 
 
 def cw(s, size):
-    """Approximate monospace text width."""
     return len(s) * size * 0.6
 
 
-def defs(*items):
-    return "<defs>" + "".join(items) + "</defs>"
+def pix(x, y, s, u=2, fill=GREEN):
+    """Text in the 5x7 pixel font; each pixel is u px. Horizontal runs are merged into one rect."""
+    out = []
+    for i, ch in enumerate(s.upper()):
+        for ry, row in enumerate(FONT.get(ch, FONT["?"])):
+            cx = 0
+            while cx < 5:
+                if row[cx] == "1":
+                    n = 1
+                    while cx + n < 5 and row[cx + n] == "1":
+                        n += 1
+                    out.append(f'<rect x="{x + (i*6 + cx)*u:g}" y="{y + ry*u:g}" width="{n*u:g}" height="{u:g}"/>')
+                    cx += n
+                else:
+                    cx += 1
+    return f'<g fill="{fill}" shape-rendering="crispEdges">{"".join(out)}</g>'
 
 
-def vgrad(gid, top, bottom):
-    return f'<linearGradient id="{gid}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{top}"/><stop offset="1" stop-color="{bottom}"/></linearGradient>'
+def pw(s, u=2):
+    return (len(s) * 6 - 1) * u
 
 
-def wash(gid, color, x1="0", y1="0", x2="1", y2="1", a=0.08):
-    return f'<linearGradient id="{gid}" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}"><stop offset="0" stop-color="{color}" stop-opacity="{a}"/><stop offset="0.55" stop-color="{color}" stop-opacity="0.02"/><stop offset="1" stop-color="{color}" stop-opacity="0"/></linearGradient>'
+def chip(x, y, s, fg=BODY, size=10.5):
+    w = int(cw(s, size) + 16)
+    return f'<rect x="{x}" y="{y}" width="{w}" height="22" rx="3" fill="{INSET}" stroke="{LINE2}"/>' + t(x + w / 2, y + 15, s, size, fg, "bold", "middle"), w
 
 
-def chip(x, y, s, fg=TEXT, right=False, size=10):
-    w = int(cw(s, size) + 18)
+def card(name, w, h, body, label=None, right=None, style=""):
+    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{E(label or name)}">',
+           f'<style>{style}@media (prefers-reduced-motion: reduce){{*{{animation:none!important}}}}</style>' if style else "",
+           f'<rect x="0.5" y="0.5" width="{w-1}" height="{h-1}" rx="6" fill="{BG}" stroke="{BORDER}"/>']
+    if label:
+        svg.append(pix(20, 18, "> " + label, 2, GREEN))
     if right:
-        x = x - w
-    return (f'<rect x="{x}" y="{y}" width="{w}" height="20" rx="4" fill="url(#chipg)" stroke="{LINE}"/>'
-            + t(x + w / 2, y + 14, s, size, fg, "bold", "middle")), w
+        svg.append(t(w - 20, 30, right, 10.5, MUTED, anchor="end"))
+    svg += body + ["</svg>"]
+    (OUT / f"{name}.svg").write_text("\n".join(x for x in svg if x))
 
 
-def window(name, w, h, title, glyph, body, accent=MUTED, href=None, right=None, mark="//"):
-    """Bento panel: hairline border, tonal gradient, '// label' header."""
-    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{E(title)}">',
-           defs(vgrad("winbg", "#151515", "#080808"), vgrad("chipg", "#1a1a1a", "#0d0d0d"),
-                f'<radialGradient id="hl" cx="0.12" cy="0" r="0.9"><stop offset="0" stop-color="#ffffff" stop-opacity="0.06"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>',
-                '<linearGradient id="shade" x1="0" y1="0" x2="0" y2="1"><stop offset="0.7" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.35"/></linearGradient>'),
-           f'<rect x="0.5" y="0.5" width="{w-1}" height="{h-1}" rx="10" fill="url(#winbg)" stroke="#2a2a2a"/>',
-           f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="10" fill="url(#hl)"/>',
-           f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="10" fill="url(#shade)"/>',
-           f'<line x1="11" y1="1" x2="{w-11}" y2="1" stroke="#ffffff" stroke-opacity="0.08"/>',
-           t(16, 22, f"{mark} {title}", 11, TEXT, "bold")]
-    if right:
-        svg.append(t(w - 16, 22, right, 10, MUTED, "bold", "end"))
-    svg += body
-    svg.append("</svg>")
-    (OUT / f"{name}.svg").write_text("\n".join(svg))
+def heading(name, label):
+    w, h = W, 40
+    x = 4 + pw("> " + label, 3) + 18
+    (OUT / f"h-{name}.svg").write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="{E(label)}">'
+        + pix(4, 9, "> " + label, 3, GREEN) + f'<line x1="{x}" y1="20" x2="{w - 4}" y2="20" stroke="{LINE2}" stroke-width="2" stroke-dasharray="2 6"/></svg>')
 
 
-def app_tile(x, y, size, c1, c2, mark, gid):
-    r = size * 0.24
-    out = [defs(vgrad(gid, c1, c2)),
-           f'<rect x="{x}" y="{y}" width="{size}" height="{size}" rx="{r}" fill="url(#{gid})"/>',
-           f'<rect x="{x+0.5}" y="{y+0.5}" width="{size-1}" height="{size-1}" rx="{r}" fill="none" stroke="#ffffff" stroke-opacity="0.14"/>']
-    out += mark(x, y, size)
-    return out
+# ================================================================ data
+def contributions():
+    """Real contribution calendar for the last year. Falls back to the committed copy when offline."""
+    cache = HERE / "contrib.json"
+    try:
+        req = urllib.request.Request(f"https://github-contributions-api.jogruber.de/v4/{USER}?y=last", headers={"User-Agent": "profile-readme"})
+        data = json.loads(urllib.request.urlopen(req, timeout=20).read())
+        if data.get("contributions"):
+            cache.write_text(json.dumps(data))
+    except Exception:
+        data = json.loads(cache.read_text())
+    return data["contributions"]
 
 
-# ---- app icon marks (scaled from a 60-unit box) ----
-def _s(x, y, size):
-    k = size / 60
-    return lambda px, py: (x + px * k, y + py * k), k
+
+# ================================================================ pixel room
+def fetch(url, cache_name):
+    """GET JSON, keeping a committed copy so the panels still build offline."""
+    cache = HERE / cache_name
+    try:
+        headers = {"User-Agent": "profile-readme"}
+        if "api.github.com" in url and os.environ.get("GITHUB_TOKEN"):
+            headers["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
+        data = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20).read())
+        cache.write_text(json.dumps(data))
+        return data
+    except Exception:
+        return json.loads(cache.read_text()) if cache.exists() else None
 
 
-def mk_terminal(x, y, size):
-    p, k = _s(x, y, size)
-    a, b, c = p(17, 22), p(25, 30), p(17, 38)
-    d, e = p(30, 38), p(44, 38)
-    return [f'<path d="M{a[0]},{a[1]} L{b[0]},{b[1]} L{c[0]},{c[1]}" stroke="{GREEN}" stroke-width="{4*k}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
-            f'<line x1="{d[0]}" y1="{d[1]}" x2="{e[0]}" y2="{e[1]}" stroke="#e5e5e5" stroke-width="{4*k}" stroke-linecap="round"/>']
+def recent_commits(limit=10):
+    """Latest commit subjects from the most recently pushed public repos."""
+    cache = HERE / "commits.json"
+    try:
+        repos = fetch(f"https://api.github.com/users/{USER}/repos?sort=pushed&per_page=8", "repos.json") or []
+        out = []
+        for r in [r for r in repos if not r["fork"] and r["name"] != USER][:3]:
+            req = urllib.request.Request(f"https://api.github.com/repos/{USER}/{r['name']}/commits?per_page=4", headers={"User-Agent": "profile-readme"})
+            for c in json.loads(urllib.request.urlopen(req, timeout=20).read()):
+                out.append(f"{r['name']}: {c['commit']['message'].splitlines()[0]}")
+        if out:
+            cache.write_text(json.dumps(out))
+            return out[:limit]
+    except Exception:
+        pass
+    return json.loads(cache.read_text())[:limit] if cache.exists() else ["no recent public commits"]
 
 
-def mk_folder(x, y, size):
-    p, k = _s(x, y, size)
-    a = p(12, 17)
-    return [f'<rect x="{a[0]}" y="{a[1]}" width="{38*k}" height="{30*k}" rx="{3*k}" fill="#fff" fill-opacity="0.92"/>',
-            f'<rect x="{a[0]}" y="{a[1]+10*k}" width="{38*k}" height="{20*k}" rx="{3*k}" fill="#fff"/>']
+def languages():
+    repos = fetch(f"https://api.github.com/users/{USER}/repos?per_page=100", "repos-all.json") or []
+    n = {}
+    for r in repos:
+        if not r["fork"] and r["language"]:
+            n[r["language"]] = n.get(r["language"], 0) + 1
+    return sorted(n.items(), key=lambda kv: -kv[1])[:6]
 
 
-def mk_brief(x, y, size):
-    p, k = _s(x, y, size)
-    a = p(12, 20)
-    return [f'<rect x="{a[0]}" y="{a[1]}" width="{36*k}" height="{24*k}" rx="{4*k}" fill="#fff" fill-opacity="0.95"/>',
-            f'<rect x="{a[0]+6*k}" y="{a[1]+9*k}" width="{16*k}" height="{3*k}" rx="{1.5*k}" fill="{ORANGE}"/>',
-            f'<rect x="{a[0]+6*k}" y="{a[1]+15*k}" width="{24*k}" height="{3*k}" rx="{1.5*k}" fill="{ORANGE}" fill-opacity="0.6"/>']
+def weather():
+    """Today's weather in New York from open-meteo: 'snow', 'rain', 'cloud' or 'clear', plus day/night."""
+    d = fetch("https://api.open-meteo.com/v1/forecast?latitude=40.71&longitude=-74.01&current=weather_code,is_day", "weather.json")
+    cur = (d or {}).get("current", {})
+    code = cur.get("weather_code", 0)
+    kind = "snow" if code in (71, 73, 75, 77, 85, 86) else "rain" if (51 <= code <= 67 or 80 <= code <= 82 or code >= 95) else "cloud" if code in (2, 3, 45, 48) else "clear"
+    return kind, bool(cur.get("is_day", 0))
 
 
-def mk_bars(x, y, size):
-    p, k = _s(x, y, size)
-    out = []
-    for bx, by, bh, op in [(14, 30, 16, 0.7), (26, 18, 28, 1), (38, 25, 21, 0.85)]:
-        q = p(bx, by)
-        out.append(f'<rect x="{q[0]}" y="{q[1]}" width="{7*k}" height="{bh*k}" rx="{1.5*k}" fill="#fff" fill-opacity="{op}"/>')
-    return out
+LANG_COLORS = {"Qwen-VL": "#a78bfa", "Full-stack": "#f472b6", "AI agents": "#4ade80", "Python": "#3572A5", "TypeScript": "#3178c6", "JavaScript": "#f1e05a", "Go": "#00ADD8", "HTML": "#e34c26", "Jupyter Notebook": "#DA5B0B", "Processing": "#0096D8", "Java": "#b07219", "Rust": "#dea584", "C++": "#f34b7d"}
 
 
-def mk_nodes(x, y, size):
-    p, k = _s(x, y, size)
-    c = p(30, 30)
-    out = [f'<circle cx="{c[0]}" cy="{c[1]}" r="{5*k}" fill="#fff"/>']
-    for nx, ny in [(30, 14), (44, 38), (16, 38)]:
-        q = p(nx, ny)
-        out.append(f'<line x1="{c[0]}" y1="{c[1]}" x2="{q[0]}" y2="{q[1]}" stroke="#fff" stroke-width="{2.5*k}"/>')
-        out.append(f'<circle cx="{q[0]}" cy="{q[1]}" r="{4*k}" fill="#fff" fill-opacity="0.9"/>')
-    return out
+def pixel_room():
+    U = 4  # one "pixel"
+    gw, gh = 215, 105
+    w, h = gw * U, gh * U
+    o = []
+    R = lambda x, y, ww, hh, fill, extra="": o.append(f'<rect x="{x*U:g}" y="{y*U:g}" width="{ww*U:g}" height="{hh*U:g}" fill="{fill}"{(" " + extra) if extra else ""}/>')
+    rnd = random.Random(11)
+    kind, day = weather()
+    commits, langs = recent_commits(), languages()
+
+    # wall and floor
+    R(0, 0, gw, 82, "#1b1a2e")
+    for x in range(0, gw, 8):
+        R(x, 0, 1, 82, "#161528")
+    R(0, 80, gw, 2, "#262544")
+    R(0, 82, gw, 23, "#2a1d14")
+    for i, y in enumerate(range(82, 105, 5)):
+        R(0, y, gw, 0.5, "#1c130d")
+        for x in range((i % 2) * 14, gw, 28):
+            R(x, y, 0.5, 5, "#1c130d")
+    R(66, 87, 88, 12, "#2a2350"); R(66, 89, 88, 1, "#3d3470"); R(66, 96, 88, 1, "#3d3470")  # rug
+
+    # window: today's New York sky
+    R(8, 10, 52, 44, "#2a2d45"); R(10, 12, 48, 40, "#07101d" if not day else "#3b6ea5")
+    o.append(f'<clipPath id="glass"><rect x="{10*U}" y="{12*U}" width="{48*U}" height="{40*U}"/></clipPath><g clip-path="url(#glass)">')
+    if not day:
+        for _ in range(16):
+            sx, sy = rnd.randint(11, 56), rnd.randint(13, 30)
+            R(sx, sy, 0.5, 0.5, "#dbeafe", f'class="tw" style="animation-delay:{rnd.uniform(0, 4):.1f}s"')
+        R(47, 16, 5, 5, "#f5ecc8"); R(49, 16, 3, 3, "#07101d")  # crescent moon
+    else:
+        R(46, 15, 6, 6, "#fde68a")
+    bx = 10
+    while bx < 58:  # skyline with lit windows
+        bw, bh = rnd.choice([4, 5, 6, 7]), rnd.randint(8, 24)
+        R(bx, 52 - bh, bw, bh, "#0f1a2e" if not day else "#22344f")
+        for wy in range(52 - bh + 2, 51, 3):
+            for wx in range(bx + 1, bx + bw - 1, 2):
+                if rnd.random() < 0.45:
+                    R(wx, wy, 1, 1, "#fbbf24", f'class="tw" style="animation-delay:{rnd.uniform(0, 5):.1f}s"' if rnd.random() < 0.3 else 'opacity="0.85"')
+        bx += bw + rnd.choice([0, 1])
+    if kind in ("cloud", "rain", "snow"):
+        for cx, cy, cl in [(14, 15, 14), (30, 19, 18), (4, 23, 12)]:
+            o.append(f'<g class="drift" style="animation-delay:-{cx}s">'); R(cx, cy, cl, 2, "#55606e"); R(cx + 2, cy - 2, cl - 6, 2, "#55606e"); o.append("</g>")
+    if kind in ("rain", "snow"):
+        for _ in range(26):
+            px, d = rnd.randint(10, 57), rnd.uniform(0, 3)
+            if kind == "rain":
+                R(px, 8, 0.5, 2, "#7dd3fc", f'class="fall" style="animation-delay:-{d:.2f}s;animation-duration:{rnd.uniform(0.7, 1.1):.2f}s"')
+            else:
+                R(px, 8, 1, 1, "#f8fafc", f'class="fall" style="animation-delay:-{d:.2f}s;animation-duration:{rnd.uniform(3, 5):.2f}s"')
+    o.append("</g>")
+    R(33, 12, 2, 40, "#2a2d45"); R(10, 31, 48, 2, "#2a2d45"); R(6, 54, 56, 2, "#3a3d5c")
+
+    # name board in a pixel font
+    name = "KRISHIV SETH"
+    R(66, 7, 83, 15, "#1a130c"); R(67, 8, 81, 13, "#e8dcc0")
+    for i, ch in enumerate(name):
+        for ry, row in enumerate(FONT[ch]):
+            for cx, bit in enumerate(row):
+                if bit == "1":
+                    R(72 + i * 6 + cx, 11 + ry, 1, 1, "#1a130c")
+
+    # clock with a ticking second hand
+    ccx, ccy = 172 * U, 15 * U
+    o.append(f'<circle cx="{ccx}" cy="{ccy}" r="{6.5*U}" fill="#1a130c"/><circle cx="{ccx}" cy="{ccy}" r="{5.5*U}" fill="#e8dcc0"/>'
+             f'<line x1="{ccx}" y1="{ccy}" x2="{ccx}" y2="{ccy - 3.5*U}" stroke="#1a130c" stroke-width="{U}"/><line x1="{ccx}" y1="{ccy}" x2="{ccx + 3*U}" y2="{ccy + 1.5*U}" stroke="#1a130c" stroke-width="{U}"/>'
+             f'<line class="tick" style="transform-origin:{ccx}px {ccy}px" x1="{ccx}" y1="{ccy}" x2="{ccx}" y2="{ccy - 4.5*U}" stroke="#ef4444" stroke-width="{U/2}"/>')
+
+    # monitor scrolling the real git log
+    R(78, 26, 56, 32, "#20262b"); R(80, 28, 52, 28, "#06120c"); R(103, 58, 6, 4, "#20262b"); R(96, 61, 20, 1, "#2c343a")
+    lines = ["$ git log --oneline"] + commits
+    lh, n = 14, len(lines)
+    o.append(f'<clipPath id="scr"><rect x="{80*U + 4}" y="{28*U + 4}" width="{52*U - 8}" height="{28*U - 8}"/></clipPath><g clip-path="url(#scr)"><g class="scroll">')
+    for rep_ in range(2):
+        for i, ln in enumerate(lines):
+            y = 28 * U + 16 + (rep_ * n + i) * lh
+            o.append(t(80 * U + 8, y, ln[:33], 9.5, "#fbbf24" if i == 0 else SGREEN))
+    o.append("</g></g>")
+    R(80, 28, 52, 28, "url(#glare)")
+
+    # lamp with a breathing glow
+    o.append(f'<polygon class="glow" points="{66*U},{44*U} {76*U},{44*U} {88*U},{62*U} {58*U},{62*U}" fill="#f4c542" opacity="0.12"/>')
+    R(66, 38, 10, 6, "#f4c542"); R(68, 36, 6, 2, "#f4c542"); R(70.5, 44, 1, 16, "#3a3a3a"); R(68, 60, 6, 2, "#3a3a3a")
+    # desk, keyboard, mug with steam, chair
+    R(62, 62, 92, 3, "#7a4a2a"); R(62, 65, 92, 1, "#5a351d"); R(64, 66, 3, 16, "#5a351d"); R(149, 66, 3, 16, "#5a351d"); R(132, 66, 17, 11, "#6a3f23"); R(138, 70, 5, 1, "#c79a6a")
+    R(94, 60, 22, 2, "#2c343a"); R(95, 60.5, 20, 0.5, "#4b5563")
+    R(140, 57, 5, 5, "#e5e7eb"); R(145, 58, 1.5, 3, "#e5e7eb")
+    for i in range(3):
+        R(141 + i, 53 - i, 1, 1, "#9ca3af", f'class="steam" style="animation-delay:{i*0.7:.1f}s"')
+    R(110, 70, 16, 3, "#1f2937"); R(124, 53, 3, 17, "#1f2937"); R(117, 73, 2, 6, "#111827"); R(111, 79, 14, 2, "#111827")
+
+    # shelf of books, one per language, taller for more repos
+    R(156, 44, 42, 2, "#7a4a2a"); R(158, 46, 2, 3, "#5a351d"); R(194, 46, 2, 3, "#5a351d")
+    top = max(c for _, c in langs) if langs else 1
+    for i, (lang, c) in enumerate(langs):
+        bh = 8 + round(8 * c / top)
+        R(158 + i * 5, 44 - bh, 4, bh, LANG_COLORS.get(lang, "#8b949e")); R(158 + i * 5, 44 - bh + 2, 4, 1, "#ffffff", 'opacity="0.35"')
+    R(189, 38, 8, 6, "#111827"); R(191, 36, 3, 2, "#111827"); o.append(f'<circle cx="{193*U}" cy="{41*U}" r="{2*U}" fill="#374151" stroke="#9ca3af" stroke-width="2"/>')  # camera
+    # shelf of trophies, one per hackathon win
+    R(156, 66, 42, 2, "#7a4a2a"); R(158, 68, 2, 3, "#5a351d"); R(194, 68, 2, 3, "#5a351d")
+    for i in range(5):
+        x = 158 + i * 8
+        R(x, 57, 6, 4, "#fbbf24"); R(x - 1, 58, 1, 2, "#fbbf24"); R(x + 6, 58, 1, 2, "#fbbf24"); R(x + 2.5, 61, 1, 3, "#d97706"); R(x + 1, 64, 4, 2, "#d97706")
+        R(x + 1, 58, 1, 2, "#fef3c7", f'class="tw" style="animation-delay:{i*0.9:.1f}s"')
+    # guitar, plant, dumbbell
+    R(205.5, 30, 2, 36, "#5a351d"); R(204.5, 27, 4, 4, "#1a130c"); R(201, 64, 11, 16, "#b45309"); R(202, 62, 9, 2, "#b45309"); R(203, 80, 7, 1, "#b45309")
+    o.append(f'<circle cx="{206.5*U}" cy="{71*U}" r="{2*U}" fill="#1a130c"/>'); R(206.25, 31, 0.5, 44, "#e5e7eb", 'opacity="0.6"')
+    R(22, 72, 10, 10, "#9a4a2a"); R(21, 71, 12, 2, "#b55a36"); R(26.5, 58, 1, 13, "#166534")
+    for lx, ly, lw in [(22, 62, 5), (27, 60, 6), (23, 66, 4), (27, 65, 5), (25, 56, 4)]:
+        R(lx, ly, lw, 2, GREEN)
+    R(38, 92, 12, 1, "#6b7280"); R(37, 90, 2, 5, "#374151"); R(49, 90, 2, 5, "#374151")
+    # a robot vacuum doing laps
+    o.append('<g class="vac">'); R(0, 100, 14, 3, "#4b5563"); R(1, 99, 12, 1, "#6b7280"); R(6, 99, 2, 1, GREEN, 'class="tw"'); o.append("</g>")
+
+    o.append(t(w - 12, h - 10, "krishivseth.com", 10, "#6b5a4a", anchor="end"))
+    style = (".tw{animation:tw 3.6s ease-in-out infinite}@keyframes tw{0%,100%{opacity:.25}50%{opacity:1}}"
+             f".scroll{{animation:scroll {n*1.6:.0f}s linear infinite}}@keyframes scroll{{to{{transform:translateY(-{n*lh}px)}}}}"
+             ".glow{animation:glow 4s ease-in-out infinite}@keyframes glow{0%,100%{opacity:.09}50%{opacity:.17}}"
+             ".tick{animation:tick 60s steps(60) infinite}@keyframes tick{to{transform:rotate(360deg)}}"
+             ".steam{animation:steam 2.1s ease-out infinite}@keyframes steam{0%{opacity:0;transform:translateY(0)}30%{opacity:.8}100%{opacity:0;transform:translateY(-14px)}}"
+             f".fall{{animation:fall 1s linear infinite}}@keyframes fall{{to{{transform:translateY({46*U}px)}}}}"
+             f".drift{{animation:drift 40s linear infinite}}@keyframes drift{{from{{transform:translateX(-{20*U}px)}}to{{transform:translateX({50*U}px)}}}}"
+             f".vac{{animation:vac 18s ease-in-out infinite alternate}}@keyframes vac{{from{{transform:translateX({56*U}px)}}to{{transform:translateX({178*U}px)}}}}"
+             "@media (prefers-reduced-motion: reduce){*{animation:none!important}}")
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="A pixel-art room: Krishiv Seth\'s desk, with his latest commits on the monitor">'
+           f'<style>{style}</style><defs><clipPath id="room"><rect width="{w}" height="{h}" rx="6"/></clipPath>'
+           '<linearGradient id="glare" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.07"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>'
+           f'<g clip-path="url(#room)" shape-rendering="crispEdges">{"".join(o)}</g>'
+           f'<rect x="0.5" y="0.5" width="{w-1}" height="{h-1}" rx="6" fill="none" stroke="#1e2638"/></svg>')
+    (OUT / "room.svg").write_text(svg)
+    return kind, day, langs
 
 
-def mk_shield(x, y, size):
-    p, k = _s(x, y, size)
-    pts = [p(30, 12), p(46, 18), p(46, 30), p(30, 50), p(14, 30), p(14, 18)]
-    d = "M" + " L".join(f"{a},{b}" for a, b in pts) + " Z"
-    a, b, c = p(22, 30), p(28, 36), p(38, 24)
-    return [f'<path d="{d}" fill="#fff" fill-opacity="0.95"/>',
-            f'<path d="M{a[0]},{a[1]} L{b[0]},{b[1]} L{c[0]},{c[1]}" stroke="{RED}" stroke-width="{3.5*k}" fill="none" stroke-linecap="round" stroke-linejoin="round"/>']
+
+# ================================================================ about, stats, buttons
+def streaks(days):
+    counts = [d["count"] for d in days]
+    longest = run = 0
+    for n in counts:
+        run = run + 1 if n else 0
+        longest = max(longest, run)
+    tail = counts[:-1] if counts[-1] == 0 else counts  # today may not have happened yet
+    cur = 0
+    for n in reversed(tail):
+        if not n:
+            break
+        cur += 1
+    return sum(counts), sum(1 for n in counts if n), max(counts), longest, cur
 
 
-def mk_doc(x, y, size):
-    p, k = _s(x, y, size)
-    a = p(18, 12)
-    out = [f'<rect x="{a[0]}" y="{a[1]}" width="{26*k}" height="{36*k}" rx="{2*k}" fill="#fff" stroke="#a8a29e" stroke-width="{1.5*k}"/>']
-    for i, wdt in enumerate([18, 18, 12]):
-        q = p(21, 28 + i * 6)
-        out.append(f'<rect x="{q[0]}" y="{q[1]}" width="{wdt*k}" height="{2.5*k}" rx="{1*k}" fill="{"#57534e" if i == 0 else "#a8a29e"}"/>')
-    return out
+def about():
+    w, h = W, 172
+    user = fetch(f"https://api.github.com/users/{USER}", "user.json") or {}
+    body = [t(22, 78, "Krishiv Seth", 25, TEXT, "bold", family=SANS),
+            t(22, 104, "Software & security engineer, AI builder.", 12.5, BODY),
+            t(22, 124, "CS @ NYU Courant '27, Data Science minor. Security software engineering at Clear Street.", 12.5, BODY),
+            t(22, 150, f"New York · OSIRIS Lab · 5x hackathon winner · {user.get('public_repos', 30)} repositories", 10.5, MUTED)]
+    av = base64.b64encode((HERE / "avatar.png").read_bytes()).decode()
+    body.append(f'<rect x="{w - 122}" y="38" width="96" height="96" fill="#fff"/><rect x="{w - 120}" y="40" width="92" height="92" fill="{BG}"/>'
+                f'<image href="data:image/png;base64,{av}" x="{w - 118}" y="42" width="88" height="88" style="image-rendering:pixelated"/>')
+    card("about", w, h, body, "ABOUT")
 
 
-def mk_mail(x, y, size):
-    p, k = _s(x, y, size)
-    a = p(12, 18); b = p(14, 21); c = p(30, 33); d = p(46, 21)
-    return [f'<rect x="{a[0]}" y="{a[1]}" width="{36*k}" height="{24*k}" rx="{4*k}" fill="#fff"/>',
-            f'<path d="M{b[0]},{b[1]} L{c[0]},{c[1]} L{d[0]},{d[1]}" stroke="#0ea5e9" stroke-width="{3*k}" fill="none" stroke-linejoin="round"/>']
+def stats(days):
+    w, h = W, 76
+    total, active, best, longest, cur = streaks(days)
+    items = [(f"{total:,}", "CONTRIBUTIONS"), ("5", "HACKATHON WINS"), ("6", "INTERNSHIPS"), (f"{longest}D", "BEST STREAK")]
+    body = []
+    for i, (v, k) in enumerate(items):
+        x = 24 + i * (w - 48) / 4
+        body.append(pix(x, 16, v, 3, TEXT)); body.append(pix(x, 46, k, 2, MUTED))
+    card("stats", w, h, body)
 
 
-def mk_gear(x, y, size):
-    p, k = _s(x, y, size)
-    c = p(30, 30)
-    out = [f'<circle cx="{c[0]}" cy="{c[1]}" r="{8*k}" fill="none" stroke="#fff" stroke-width="{4*k}"/>']
-    for i in range(8):
-        a = i * math.pi / 4
-        x1, y1 = c[0] + math.cos(a) * 12 * k, c[1] + math.sin(a) * 12 * k
-        x2, y2 = c[0] + math.cos(a) * 17 * k, c[1] + math.sin(a) * 17 * k
-        out.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="#fff" stroke-width="{4*k}" stroke-linecap="round"/>')
-    return out
+def button(name, label, key, color):
+    w = int(cw(key, 11) + cw(label, 12) + 46)
+    (OUT / f"btn-{name}.svg").write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="38" viewBox="0 0 {w} 38" role="img" aria-label="{E(label)}">'
+        f'<rect x="0.5" y="0.5" width="{w-1}" height="37" rx="4" fill="{BG}" stroke="{LINE2}"/><rect x="13" y="16" width="6" height="6" fill="{color}"/>'
+        + t(28, 23, key, 11, DIM) + t(28 + cw(key, 11) + 8, 23, label, 12, color, "bold") + "</svg>")
 
 
-APPS = [
-    ("terminal", "#1f2937", "#030712", mk_terminal),
-    ("projects", "#3b82f6", "#1d4ed8", mk_folder),
-    ("experience", "#f97316", "#c2410c", mk_brief),
-    ("skills", "#a855f7", "#6d28d9", mk_bars),
-    ("research", "#22c55e", "#15803d", mk_nodes),
-    ("ouroboros", "#ef4444", "#991b1b", mk_shield),
-    ("resume", "#f5f5f4", "#d6d3d1", mk_doc),
-    ("contact", "#0ea5e9", "#0369a1", mk_mail),
-    ("settings", "#6b7280", "#374151", mk_gear),
-]
+# ================================================================ projects
+def identicon(x, y, size, seed, hue=("#12305a", "#3b82f6", "#60a5fa")):
+    """A symmetric 7x7 pixel emblem, fixed per project name."""
+    bits = hashlib.sha256(seed.encode()).digest()
+    u = size / 9
+    out = [f'<rect x="{x}" y="{y}" width="{size}" height="{size}" rx="4" fill="{hue[0]}"/>']
+    for r in range(7):
+        for c in range(4):
+            b = bits[r * 4 + c]
+            if b % 5 < 3:
+                for cc in {c, 6 - c}:
+                    out.append(f'<rect x="{x + (cc + 1)*u:.2f}" y="{y + (r + 1)*u:.2f}" width="{u + 0.3:.2f}" height="{u + 0.3:.2f}" fill="{hue[1] if b % 2 else hue[2]}"/>')
+    return f'<g shape-rendering="crispEdges">{"".join(out)}</g>'
 
 
-def folder_icon(x, y, size=44, color="#5b9dff"):
-    k = size / 60
-    return [f'<path d="M{x+6*k},{y+16*k} a{4*k},{4*k} 0 0 1 {4*k},-{4*k} h{13*k} l{5*k},{5*k} h{22*k} a{4*k},{4*k} 0 0 1 {4*k},{4*k} v{26*k} a{4*k},{4*k} 0 0 1 -{4*k},{4*k} h-{44*k} a{4*k},{4*k} 0 0 1 -{4*k},-{4*k} z" fill="{color}" fill-opacity="0.6"/>',
-            f'<path d="M{x+6*k},{y+24*k} h{48*k} v{23*k} a{4*k},{4*k} 0 0 1 -{4*k},{4*k} h-{40*k} a{4*k},{4*k} 0 0 1 -{4*k},-{4*k} z" fill="{color}"/>',
-            f'<rect x="{x+6*k}" y="{y+24*k}" width="{48*k}" height="{3*k}" fill="#fff" fill-opacity="0.22"/>']
-
-
-def heat(x, y, cell=9, gap=3, seed=7, cols=12, rows=7):
-    rnd = random.Random(seed)
-    out = []
-    lv = ["#1c1c1c", "#14532d", "#166534", "#16a34a", "#22c55e"]
-    for c in range(cols):
-        for r in range(rows):
-            l = rnd.choices([0, 1, 2, 3, 4], weights=[45, 22, 16, 11, 6])[0]
-            out.append(f'<rect x="{x + c*(cell+gap)}" y="{y + r*(cell+gap)}" width="{cell}" height="{cell}" rx="2" fill="{lv[l]}"/>')
-    return out
-
-
-def network(w, h, seed=3, n=42):
-    """Node-graph wallpaper, deterministic."""
-    rnd = random.Random(seed)
-    pts = [(rnd.uniform(0, w), rnd.uniform(0, h), rnd.choice([GREEN, GREEN, BLUE])) for _ in range(n)]
-    out = []
-    for i, (x1, y1, c1) in enumerate(pts):
-        for x2, y2, _ in pts[i + 1:]:
-            d = math.hypot(x1 - x2, y1 - y2)
-            if d < 150:
-                out.append(f'<line x1="{x1:.0f}" y1="{y1:.0f}" x2="{x2:.0f}" y2="{y2:.0f}" stroke="{c1}" stroke-opacity="{0.12*(1-d/150):.3f}"/>')
-    for x, y, c in pts:
-        out.append(f'<circle cx="{x:.0f}" cy="{y:.0f}" r="{rnd.uniform(1, 2.4):.1f}" fill="{c}" fill-opacity="0.55"/>')
-    return out
-
-
-# ================================================================ hero
-def hero():
-    w, h = W, 236
-    body = [defs(wash("herow", GREEN, a=0.16)), f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="10" fill="url(#herow)"/>']
-    body.append(t(24, 92, "KRISHIV SETH", 40, GREEN, "bold", extra='letter-spacing="5"'))
-    body.append(f'<line x1="24" y1="106" x2="520" y2="106" stroke="{GREEN}" stroke-opacity="0.5"/>')
-    body.append(t(24, 128, "SOFTWARE & SECURITY ENGINEER, AI BUILDER", 12, SGREEN))
-    body.append(t(24, 156, "CS + Data Science @ NYU Courant '27, Cybersecurity minor.", 12, "#e6eefc"))
-    body.append(t(24, 174, "Backend and AppSec at Clear Street, forward deployed at Forkast (Antler '25),", 12, "#e6eefc"))
-    body.append(t(24, 192, "agentic systems at Exar North, GoTrust, Kanlet. Research at OSIRIS Lab, HBS, NYU Langone.", 12, "#e6eefc"))
-    x = w - 16
-    for sname, c in [("OPEN TO: SWE · security · 2027", SGREEN), ("NYU: '27", "#b0b0b0"), ("LOC: NYC", "#b0b0b0")]:
-        ch, cwid = chip(x, 12, sname, c, right=True); body.append(ch); x -= cwid + 8
-    body.append(t(24, h - 14, "krishivseth.com", 10, MUTED)); body.append(t(w - 16, h - 14, "ks7118@nyu.edu", 10, DIM, anchor="end"))
-    window("hero", w, h, "krishiv_seth", "◈", body)
-
-
-# ================================================================ project windows
 PROJECTS = [
-    ("rewind", "Rewind", "Open Source", GREEN, "https://github.com/krishivseth/Rewind-poc",
-     "Time-travel debugger for coding-agent sessions. Records every step, scrubs back to the exact repo state and messages the model saw, forks with a different model or prompt, and diffs the branches.",
-     ["TypeScript", "Node.js", "Postgres", "Docker"],
-     ["Live on Railway; runs locally, in Docker, or on Replit"]),
-    ("orchard", "Orchard", "Open Source", GREEN, "https://github.com/krishivseth/Orchard",
-     "Distributed inference and federated fine-tuning runtime spanning 10+ Apple Silicon devices. Tensor sharding and layer pruning fit 20+ open-source models onto consumer hardware.",
-     ["Distributed Systems", "Tensor Sharding", "Apple Silicon"],
-     ["Wrote the cluster manager and the peer discovery protocol"]),
-    ("ouroboros", "Ouroboros", "Security", GREEN, "https://github.com/krishivseth/Ouroboros",
-     "Runtime detection for MCP tool calls against context-aware threat models. AST analysis catches tool poisoning, cross-server shadowing, and rug-pull redefinition.",
-     ["Python", "AST Analysis", "MCP"],
-     ["Provenance via OSV, Socket, Syft/Grype, OpenSSF Scorecard"]),
-    ("rent", "What The Rent?!", "Hackathon Winner", GREEN, "https://github.com/krishivseth/where2liv",
-     "Chrome extensions for StreetEasy and Zillow that surface hidden rental costs across utilities, transit, and safety in NYC and SF.",
-     ["Flask", "Next.js", "TypeScript", "Chrome APIs"],
-     ["Microsoft x Musa Capital & Khosla x ForgeHacks grand prizes"]),
-    ("plop", "Plop", "Hackathon Winner", GREEN, None,
-     "Reimagines any room into 2D and 3D interior designs with an open-weight vision language model (Qwen-VL). Objects are real products from vendors you can swap in place; optimize by budget and theme.",
-     ["Qwen-VL", "3D", "Full-Stack"],
-     ["YC Startup School hackathon grand prize, built in 3 hours"]),
-    ("yieldly", "Yieldly", "Hackathon Winner", GREEN, None,
-     "Farm-to-table supply platform. Farms upload produce CSVs with prices and quantities; restaurants get AI and optimization-driven menu pricing against what is actually available nearby.",
-     ["Full-Stack", "Optimization", "AI"],
-     ["Antler hackathon grand prize"]),
-    ("nutrimap", "NutriMap", "Hackathon Winner", GREEN, None,
-     "Map of NYC menu items an AI agent searches across web-scraped menus to recommend breakfast, lunch, and dinner near you from your macros and calorie needs.",
-     ["AI Agents", "Web Scraping", "Full-Stack"],
-     ["Google x HackNYU people's choice"]),
-    ("trevor", "Trevor AI", "Open Source", GREEN, "https://github.com/krishivseth/TrevorAI",
-     "Phone-callable multi-agent system: an orchestrator voice agent fans out sub-agents for portfolio analysis, research, and trade execution against the Tradier API.",
-     ["React", "TypeScript", "FastAPI", "Tradier API"],
-     ["React/TypeScript dashboard updates live during the call"]),
+    ("rewind", "Rewind", "Time-travel debugger for coding-agent sessions. Every step is checkpointed as a Git commit with the exact messages the model saw, so you can scrub back, fork with a different model or prompt, and diff the branches.", "live demo", "TypeScript"),
+    ("orchard", "Orchard", "Distributed inference and federated fine-tuning across 10+ Apple Silicon devices. Wrote the cluster manager, peer discovery and shard transport.", "top 10% of YC applicants", "Python"),
+    ("eventlake", "Eventlake", "Append-only point-in-time store over 7 market and macro feeds. Every row records when it could first have been known.", "Kalshi, Polymarket, FRED", "Python"),
+    ("ouroboros", "Ouroboros", "Runtime detection for MCP tool calls. Catches tool poisoning, cross-server shadowing and rug-pulls before they run.", "MCP security", "Python"),
+    ("rent", "What The Rent?!", "Chrome extensions for StreetEasy and Zillow that surface the hidden costs of a rental in NYC and SF.", "2x grand prize", "TypeScript"),
+    ("trevor", "Trevor AI", "Call a phone number: a voice agent fans out sub-agents for portfolio analysis, research and trades while you talk.", "multi-agent", "TypeScript"),
+    ("plop", "Plop", "Turns any room into 2D and 3D interior designs with Qwen-VL and real, swappable products. Built in three hours.", "YC Startup School grand prize", "Qwen-VL"),
+    ("yieldly", "Yieldly", "Farms upload what they have; farm-to-table restaurants get AI-priced menus from the produce available nearby.", "Antler grand prize", "Full-stack"),
+    ("nutrimap", "NutriMap", "An agent over scraped NYC menus that picks breakfast, lunch and dinner near you from your macros.", "HackNYU people's choice", "AI agents"),
 ]
 
 
-def project_window(slug, name, cat, color, href, desc, tags, log):
-    w, h = 596, 200
-    sc = SOFT.get(color, color)
-    body = [defs(wash(f"pw{slug}", GREEN, a=0.09)), f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="10" fill="url(#pw{slug})"/>']
-    body.append(t(24, 62, name, 22, sc, "bold"))
-    for i, ln in enumerate(textwrap.wrap(desc, 66)[:3]):
-        body.append(t(24, 88 + i * 17, ln, 12, BODY))
-    x = 24
-    for tag in tags:
-        c, cwid = chip(x, h - 52, tag, TEXT, size=9.5); body.append(c); x += cwid + 6
-    link = ("github.com/krishivseth/" + href.rsplit("/", 1)[1] + " ↗") if href else "private repo"
-    room = int((w - 40 - cw(link, 10)) / 6) - 2
-    note = log[0] if len(log[0]) <= room else log[0][:room - 1].rstrip() + "…"
-    body.append(t(24, h - 14, note, 10, MUTED))
-    body.append(t(w - 16, h - 14, link, 10, sc, "bold", "end"))
-    window(slug, w, h, f"projects / {slug}", "//", body, color, href, right=cat)
+def project(slug, name, desc, note, lang, wide=False):
+    w, h = (W if wide else HALF), 124
+    body = [identicon(14, 14, 68, name), t(96, 30, name, 13, TEXT, "bold")]
+    lines = textwrap.wrap(desc, 108 if wide else 46)
+    if len(lines) > 3:
+        lines = lines[:3]; lines[-1] = lines[-1][:-1].rstrip() + "…"
+    for i, ln in enumerate(lines):
+        body.append(t(96, 50 + i * 15, ln, 10.5, "#9aa4b2"))
+    body.append(pix(96, h - 23, "+", 1.5, GREEN)); body.append(t(110, h - 14, note, 10.5, GREEN, "bold"))
+    lw = cw(lang, 10.5)
+    body.append(f'<rect x="{w - 30 - lw:.0f}" y="{h - 23}" width="9" height="9" fill="{LANG_COLORS.get(lang, "#8b949e")}"/>')
+    body.append(t(w - 16, h - 14, lang, 10.5, MUTED, anchor="end"))
+    card(slug, w, h, body)
 
 
-# ================================================================ experience window
+# ================================================================ experience
 ROLES = [
-    ("Clear Street", "Cybersecurity Data Eng & AppSec Intern", (2026, 6), (2026, 8), GREEN),
-    ("Forkast (Antler '25)", "Forward Deployed Engineering Intern", (2026, 1), (2026, 5), BLUE),
-    ("Exar North Group", "AI & Software Engineering Intern", (2025, 6), (2025, 12), ORANGE),
-    ("GoTrust", "AI Engineering Intern", (2025, 8), (2025, 9), PURPLE),
-    ("Kanlet Inc.", "Software Engineering Intern", (2025, 1), (2025, 5), RED),
-    ("Ambee", "Data Science & Engineering Intern", (2024, 6), (2024, 8), GREEN),
-]
-BULLETS = [
-    "Rebuilt the security team's log ingestion pipeline in Go on Kinesis: 80% lower latency, 3 TB/day across 10+ sources, p95 under 4s at 100+ concurrent queries.",
-    "Built an app-sec agent harness over Joern code property graphs and a Neptune knowledge graph, cutting false positives 45% on a 120-finding benchmark.",
-    "Swept 102 Java services and traced 473 findings to 5 systemic root causes.",
+    ("Jun-Aug 2026", "Clear Street", "Security Software Engineering Intern", "Go log pipeline on Kinesis (3 TB/day, 80% lower latency); Neo4j asset service at 50K lookups/sec; AI code review harness with 45% fewer false positives than Claude Code."),
+    ("Jan-May 2026", "Forkast (Antler '25)", "Forward Deployed Engineering Intern", "Competitor pricing app over containerized Claude Code agents (40+ sources, 96% field accuracy); XGBoost demand forecasts at 14.2% MAPE."),
+    ("Jun-Dec 2025", "Exar North Group", "Software Engineering Intern", "Equity and credit research platform delivering 300+ company write-ups a week; agentic screening that shortlists 25 of 3,000+ companies."),
+    ("Aug-Sep 2025", "GoTrust", "AI Engineering Intern", "GraphRAG NL-to-SQL on Llama 3.2 3B across a 200+ table schema: 92% accuracy at 80% lower inference cost."),
+    ("Jan-May 2025", "Kanlet Inc.", "Software Engineering Intern", "Full-stack competitor tracking in the CRM: FastAPI over 15 sources, React lead view, 300+ qualified leads."),
+    ("Jun-Aug 2024", "Ambee", "Data Science & Engineering Intern", "Time-series illness risk models on AWS from 20 years of GIS data: 0.91 F1, 0.94 R²."),
 ]
 
 
-ROLE_LINES = [
-    ("Jun–Aug 2026", "Clear Street", "Cybersecurity Data Engineering & AppSec Intern", "Go log pipeline on Kinesis (3 TB/day, 80% lower latency); app-sec agent harness over code property graphs, 45% fewer false positives", GREEN),
-    ("Jan–May 2026", "Forkast (Antler '25)", "Forward Deployed Engineering Intern", "XGBoost demand forecasts for a Michelin-starred group (14.2% MAPE); full-stack competitor pricing app over containerized agents", BLUE),
-    ("Jun–Dec 2025", "Exar North Group", "AI & Software Engineering Intern", "Agentic research platform producing 300+ write-ups a week; serverless newsletter agent for 6,000+ accounts", ORANGE),
-    ("Aug–Sep 2025", "GoTrust", "AI Engineering Intern", "GraphRAG NL-to-SQL on Llama 3.2 3B across a 200+ table schema, 92% accuracy at 80% lower inference cost", PURPLE),
-    ("Jan–May 2025", "Kanlet Inc.", "Software Engineering Intern", "Full-stack competitor tracking in the CRM: FastAPI over 15 sources, React lead view, 300+ qualified leads", RED),
-    ("Jun–Aug 2024", "Ambee", "Data Science & Engineering Intern", "Time-series ILI risk models on AWS from 20 years of GIS data: 0.91 F1, 0.94 R²", GREEN),
-]
+def experience():
+    w, rows, y = W, [], 72
+    for when, co, role, hl in ROLES:
+        lines = textwrap.wrap(hl, 96)[:2]
+        rows.append((y, when, co, role, lines))
+        y += 30 + len(lines) * 16 + 10
+    h = y
+    body = [f'<line x1="130" y1="58" x2="130" y2="{h-20}" stroke="{LINE2}" stroke-width="2" stroke-dasharray="2 4"/>']
+    for y, when, co, role, lines in rows:
+        body.append(t(114, y, when, 10.5, MUTED, anchor="end"))
+        body.append(f'<rect x="126" y="{y-9}" width="8" height="8" fill="{GREEN}" shape-rendering="crispEdges"/>')
+        body.append(t(150, y, co, 13, TEXT, "bold"))
+        body.append(t(150 + cw(co, 13) + 12, y, role, 11, SBLUE))
+        for j, ln in enumerate(lines):
+            body.append(t(150, y + 19 + j * 16, ln, 11, "#9aa4b2"))
+    card("experience", w, h, body, "EXPERIENCE", right="6 internships · 2024 - 2026")
 
 
-def experience_window():
-    w, h = W, 330
-    body = [defs(wash("expw", BLUE, a=0.06)), f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="10" fill="url(#expw)"/>', f'<line x1="150" y1="44" x2="150" y2="{h-16}" stroke="{LINE}"/>']
-    for i, (when, co, role, hl, c) in enumerate(ROLE_LINES):
-        y = 64 + i * 44
-        body.append(t(136, y, when, 10, MUTED, anchor="end"))
-        body.append(f'<circle cx="150" cy="{y-4}" r="4" fill="{BG}" stroke="{SGREEN}" stroke-width="1.5"/>')
-        body.append(t(168, y, co, 12, TEXT, "bold"))
-        body.append(t(168 + cw(co, 12) + 12, y, role, 10.5, SBLUE))
-        body.append(t(168, y + 16, hl, 10, "#cfcfcf"))
-    window("experience", w, h, "experience", "##", body, right="6 internships · 2024 → 2026", mark="##")
-
-
-# ================================================================ skills, research, awards windows
-def skills_window():
-    w, h = 596, 250
-    groups = [("languages", GREEN, ["Python", "Go", "Java", "Scala", "TypeScript", "C", "SQL", "Bash"]),
-              ("full-stack", BLUE, ["React", "Next.js", "Node.js", "FastAPI", "Flask", "React Native"]),
-              ("infra", ORANGE, ["AWS", "GCP", "Terraform", "Kubernetes", "Kinesis", "Redis", "ClickHouse", "Postgres"]),
-              ("ai / ml", PURPLE, ["fine-tuning", "RAG / GraphRAG", "agentic systems", "LangSmith", "model sharding"]),
-              ("security", RED, ["DevSecOps", "AppSec", "MCP security", "supply chain", "detections"])]
-    body = [defs(wash("skw", BLUE, a=0.06)), f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="10" fill="url(#skw)"/>']
-    y = 58
-    for k, c, items in groups:
-        body.append(t(24, y, k, 10, SBLUE, "bold"))
-        x = 110
+# ================================================================ skills, research, hackathons, activity
+def skills():
+    w, h = HALF, 376
+    groups = [("LANGUAGES", ["Python", "Go", "TypeScript", "SQL", "Java", "C++", "Rust", "Bash"]),
+              ("BACKEND + INFRA", ["PostgreSQL", "Neo4j", "Kinesis", "Spark", "FastAPI", "AWS", "Kubernetes", "Docker", "Terraform"]),
+              ("AI + ML", ["LLM agents", "MCP", "RAG", "LLM evals", "PyTorch", "Apple MLX", "LoRA", "XGBoost"]),
+              ("SECURITY", ["AppSec", "DevSecOps", "MCP security", "detections"])]
+    body, y = [], 54
+    for k, items in groups:
+        body.append(pix(22, y, k, 1.5, SBLUE)); y += 20
+        x = 22
         for it in items:
-            ch, cwid = chip(x, y - 14, it, TEXT, size=9.5)
-            if x + cwid > w - 16:
-                break
-            body.append(ch); x += cwid + 6
-        y += 38
-    window("skills", w, h, "skills", "//", body, right="51 entries")
+            wd = int(cw(it, 10.5) + 16)
+            if x + wd > w - 18:
+                x = 22; y += 27
+            ch, _ = chip(x, y, it); body.append(ch); x += wd + 6
+        y += 40
+    card("skills", w, h, body, "SKILLS")
 
 
-def research_window():
-    w, h = 596, 250
-    body = [defs(wash("rsw", GREEN, a=0.08)), f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="10" fill="url(#rsw)"/>']
-    items = [("OSIRIS Lab, NYU", "Mar 2026 – now", GREEN, "Byzantine fault tolerance and Sybil attacks in permissionless federated learning. Tooling for attack surfaces in agentic and decentralised systems."),
-             ("Harvard Business School & NYU", "Nov 2024 – Sep 2025", BLUE, "GNNs, NLP models, and data infrastructure for group behavior research across 20M+ X profiles."),
-             ("NYU Langone Health", "Nov 2024 – Jul 2025", PURPLE, "Data infrastructure supporting neuroscience research at a major academic medical center.")]
-    for i, (k, when, c, v) in enumerate(items):
-        y = 62 + i * 62
-        body.append(f'<rect x="24" y="{y-12}" width="2" height="44" rx="1" fill="{SGREEN}" fill-opacity="0.6"/>')
-        body.append(t(38, y, k, 12, SGREEN, "bold")); body.append(t(w - 16, y, when, 9.5, MUTED, anchor="end"))
-        for j, ln in enumerate(textwrap.wrap(v, 72)[:2]):
-            body.append(t(38, y + 16 + j * 13, ln, 10, "#cfcfcf"))
-    window("research", w, h, "research", "//", body, right="3 labs")
+def research():
+    w, h = HALF, 376
+    items = [("OSIRIS Lab, NYU", "lead · 2025 - now", "Consensus dynamics in decentralized AI training: a Bittensor testnet subnet to study how Yuma Consensus weights honest and adversarial miners."),
+             ("AI in Education VIP, NYU", "lead · 2026", "LoRA DeBERTa-v3 detector for AI-written text. Cut false positives on human prose from 60% to 24%."),
+             ("Harvard Business School & NYU", "2024 - 2025", "GNNs and NLP models for group behavior research across 20M+ X profiles."),
+             ("NYU Langone Health", "2024 - 2025", "Data infrastructure for neuroscience research.")]
+    body, y = [], 68
+    for k, when, v in items:
+        lines = textwrap.wrap(v, 54)[:3]
+        body.append(f'<rect x="22" y="{y-11}" width="3" height="{17 + len(lines)*15}" fill="{GREEN}" shape-rendering="crispEdges"/>')
+        body.append(t(36, y, k, 12, TEXT, "bold")); body.append(t(w - 18, y, when, 10, MUTED, anchor="end"))
+        for j, ln in enumerate(lines):
+            body.append(t(36, y + 17 + j * 15, ln, 10.5, "#9aa4b2"))
+        y += 30 + len(lines) * 15 + 12
+    card("research", w, h, body, "RESEARCH")
 
 
-def awards_window():
+def trophy(x, y, u=3):
+    R = lambda a, b, c, d, f: f'<rect x="{x + a*u}" y="{y + b*u}" width="{c*u}" height="{d*u}" fill="{f}"/>'
+    return ('<g shape-rendering="crispEdges">' + R(1, 0, 6, 4, "#fbbf24") + R(0, 1, 1, 2, "#fbbf24") + R(7, 1, 1, 2, "#fbbf24") + R(2, 1, 1, 2, "#fef3c7")
+            + R(3.5, 4, 1, 2, "#d97706") + R(2, 6, 4, 1.5, "#d97706") + "</g>")
+
+
+def awards():
     w, h = W, 150
-    body = [defs(wash("aww", GREEN, a=0.06)), f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="10" fill="url(#aww)"/>']
-    wins = [("GRAND PRIZE · PLOP", "YC Startup School"), ("GRAND PRIZE · YIELDLY", "Antler"), ("GRAND PRIZE · WHAT THE RENT", "Microsoft x Musa Capital"), ("GRAND PRIZE · WHAT THE RENT", "Khosla Ventures x ForgeHacks"), ("PEOPLE'S CHOICE · NUTRIMAP", "Google x HackNYU")]
-    colw = (w - 48) / 5
-    for i, (k, v) in enumerate(wins):
-        x = 24 + i * colw; c = SBLUE
-        body.append(f'<rect x="{x:.0f}" y="54" width="{colw-12:.0f}" height="66" rx="8" fill="url(#chipg)" stroke="{LINE2}"/>')
-        body.append(f'<rect x="{x+10:.0f}" y="66" width="2" height="42" rx="1" fill="{c}" fill-opacity="0.6"/>')
-        body.append(t(x + 22, 80, k, 9, c, "bold"))
-        for j, ln in enumerate(textwrap.wrap(v, 22)[:2]):
-            body.append(t(x + 22, 98 + j * 13, ln, 11, TEXT, "bold"))
-    window("awards", w, h, "hackathons", "##", body, right="5 wins", mark="##")
+    wins = [("GRAND PRIZE", "YC Startup School", "Plop"), ("GRAND PRIZE", "Antler", "Yieldly"), ("GRAND PRIZE", "Microsoft x Musa", "What The Rent?!"),
+            ("GRAND PRIZE", "Khosla x ForgeHacks", "What The Rent?!"), ("PEOPLE'S CHOICE", "Google x HackNYU", "NutriMap")]
+    body, colw = [], (w - 40 + 10) / 5
+    for i, (k, v, p) in enumerate(wins):
+        x = 20 + i * colw
+        body.append(f'<rect x="{x:.0f}" y="52" width="{colw-10:.0f}" height="80" rx="4" fill="{INSET}" stroke="{LINE2}"/>')
+        body.append(trophy(x + colw - 46, 62)); body.append(pix(x + 12, 64, k, 1.5 if len(k) < 12 else 1.1, "#fbbf24"))
+        body.append(t(x + 12, 100, v, 11.5, TEXT, "bold")); body.append(t(x + 12, 118, p, 10.5, MUTED))
+    card("awards", w, h, body, "HACKATHONS", right="5 wins")
 
 
-def links_bar():
-    w, h = W, 44
-    b = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" role="img" aria-label="links">',
-         defs(vgrad("chipg", "#1a1a1a", "#0f0f0f"), vgrad("dockbg", "#181818", "#0b0b0b")),
-         f'<rect x="0.5" y="0.5" width="{w-1}" height="{h-1}" rx="10" fill="url(#dockbg)" stroke="#2a2a2a"/>', f'<line x1="11" y1="1" x2="{w-11}" y2="1" stroke="#ffffff" stroke-opacity="0.08"/>', defs(wash("lw", GREEN, a=0.07)), f'<rect x="1" y="1" width="{w-2}" height="{h-2}" rx="10" fill="url(#lw)"/>']
-    x = 14
-    for k, v, c in [("web", "krishivseth.com", SGREEN), ("linkedin", "in/krishiv-seth", SBLUE), ("email", "ks7118@nyu.edu", TEXT), ("github", "@krishivseth", TEXT)]:
-        b.append(t(x, 27, k, 10, DIM)); x += cw(k, 10) + 8
-        b.append(t(x, 27, v, 11, c, "bold")); x += cw(v, 11) + 28
-    c, _ = chip(w - 14, 12, "OPEN TO: SWE · security · infra (2027)", SBLUE, right=True); b.append(c)
-    b.append("</svg>")
-    (OUT / "links.svg").write_text("\n".join(b))
+def activity(days):
+    w, h = W, 196
+    cell, step, x0, y0 = 9, 11, 22, 66
+    lead = (datetime.date.fromisoformat(days[0]["date"]).weekday() + 1) % 7  # GitHub weeks start on Sunday
+    lv = ["#151d2e", "#14532d", "#166534", "#16a34a", "#4ade80"]
+    body, last_month = [f'<g shape-rendering="crispEdges">'], None
+    for i, d in enumerate(days):
+        c, r = divmod(i + lead, 7)
+        date = datetime.date.fromisoformat(d["date"])
+        if r == 0 and date.month != last_month:
+            if last_month is not None and c < 50:
+                body.append(pix(x0 + c * step, y0 - 14, date.strftime("%b"), 1, DIM))
+            last_month = date.month
+        body.append(f'<rect x="{x0 + c*step}" y="{y0 + r*step}" width="{cell}" height="{cell}" fill="{lv[min(int(d["level"]), 4)]}"/>')
+    body.append("</g>")
+    total, active, best, longest, cur = streaks(days)
+    x = x0 + 53 * step + 22
+    for i, (k, v) in enumerate([("THIS YEAR", f"{total:,}"), ("BEST STREAK", f"{longest} days"), ("ACTIVE DAYS", f"{active}"), ("BEST DAY", f"{best}")]):
+        cx, cy = x + (i % 2) * 112, 62 + (i // 2) * 56
+        body.append(pix(cx, cy, k, 1.5, MUTED)); body.append(t(cx, cy + 32, v, 17, TEXT, "bold", family=SANS))
+    body.append(t(x0, h - 14, f"real contribution data · updated {datetime.date.fromisoformat(days[-1]['date']).strftime('%b %-d, %Y').lower()}", 10, DIM))
+    card("activity", w, h, body, "ACTIVITY", right="last 52 weeks")
 
 
 if __name__ == "__main__":
+    OUT.mkdir(exist_ok=True)
     for f in OUT.glob("*.svg"):
         f.unlink()
-    hero()
-    for p in PROJECTS:
-        project_window(*p)
-    experience_window()
-    skills_window()
-    research_window()
-    awards_window()
-    links_bar()
+    days = contributions()
+    print("room:", pixel_room())
+    about(); stats(days)
+    heading("projects", "PROJECTS")
+    for i, p in enumerate(PROJECTS):
+        project(*p, wide=(i == 0))
+    experience(); skills(); research(); awards(); activity(days)
+    button("web", "krishivseth.com", "web", GREEN)
+    button("linkedin", "in/krishiv-seth", "linkedin", SBLUE)
+    button("email", "ks7118@nyu.edu", "email", TEXT)
     print("generated", len(list(OUT.glob("*.svg"))), "->", OUT)
