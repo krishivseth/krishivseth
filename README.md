@@ -1,4 +1,4 @@
-<a href="https://krishivseth.com"><picture><source media="(max-width: 600px), (min-width: 768px) and (max-width: 900px)" srcset="assets-v10/m-room.svg"><img src="assets-v10/room.svg" alt="A pixel-art room: Krishiv Seth's desk, with his latest commits scrolling on the monitor" width="100%"></picture></a>
+<a href="https://krishivseth.com"><picture><source media="(max-width: 600px), (min-width: 768px) and (max-width: 900px)" srcset="assets-v10/m-room.svg"><img src="assets-v10/room.svg" alt="A pixel-art room in the evening: a desk lit by a lamp, a window onto the New York skyline, posters, trophies, a camera and a guitar" width="100%"></picture></a>
 
 <p align="center">
   <a href="https://krishivseth.com"><picture><source media="(max-width: 600px), (min-width: 768px) and (max-width: 900px)" srcset="assets-v10/m-btn-web.svg"><img src="assets-v10/btn-web.svg" alt="krishivseth.com" height="38"></picture></a>

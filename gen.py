@@ -1,6 +1,6 @@
 """Pixel-studio styled SVG panels for the GitHub profile README.
 
-A pixel-art room for the header, then flat navy cards with pixel-font labels.
+An evening pixel-art room for the header (drawn by room_base.py, animated here), then flat navy cards with pixel-font labels.
 Everything is static SVG with a little CSS animation (GitHub strips scripts and
 external fonts), drawn at the width GitHub shows it (about 860 px). Every panel also gets a phone
 version (m-*.svg, 320 px wide) that the README swaps in on narrow screens.
@@ -149,15 +149,6 @@ def recent_commits(limit=10):
     return json.loads(cache.read_text())[:limit] if cache.exists() else ["no recent public commits"]
 
 
-def languages():
-    repos = fetch(f"https://api.github.com/users/{USER}/repos?per_page=100", "repos-all.json") or []
-    n = {}
-    for r in repos:
-        if not r["fork"] and r["language"]:
-            n[r["language"]] = n.get(r["language"], 0) + 1
-    return sorted(n.items(), key=lambda kv: -kv[1])[:6]
-
-
 def weather():
     """Today's weather in New York from open-meteo: 'snow', 'rain', 'cloud' or 'clear', plus day/night."""
     d = fetch("https://api.open-meteo.com/v1/forecast?latitude=40.71&longitude=-74.01&current=weather_code,is_day", "weather.json")
@@ -170,145 +161,166 @@ def weather():
 LANG_COLORS = {"Qwen-VL": "#a78bfa", "Full-stack": "#f472b6", "AI agents": "#4ade80", "Python": "#3572A5", "TypeScript": "#3178c6", "JavaScript": "#f1e05a", "Go": "#00ADD8", "HTML": "#e34c26", "Jupyter Notebook": "#DA5B0B", "Processing": "#0096D8", "Java": "#b07219", "Rust": "#dea584", "C++": "#f34b7d"}
 
 
-ROOM_CROP = (58, 100)  # phone view of the room: first column and width, in room pixels (the desk)
+ROOM_CROP = (128, 190)  # phone view of the room: first column and width, in room units (window, gym corner, desk)
+TORCH = ["....#....", "...##....", "...###...", "..####...", "..#####..", ".######..", ".#######.", "..#####..", ".........", "#########", ".#######.", "..#####..", "...###...", "...###...", "...###..."]
+TORCH2 = [".....#...", "....##...", "...###...", "...####..", "..#####..", "..######.", ".#######.", "..#####.."]
+ALIEN = ["..#.....#..", "...#...#...", "..#######..", ".##.###.##.", "###########", "#.#######.#", "#.#.....#.#"]
 
 
-def pixel_room():
-    U = 4  # one "pixel"
-    gw, gh = 215, 105
-    w, h = gw * U, gh * U
+def night_room():
+    """The header: the evening room from room_base.py (a PNG, embedded) with everything that moves drawn on top.
+
+    Units are the room's own 396x99 grid. Live parts: today's New York weather in the window, and the
+    monitor, where every bar is one word of a real recent commit message.
+    """
+    gw, gh = 396, 99
+    png = base64.b64encode((HERE / "room-base.png").read_bytes()).decode()
+    lit = json.loads((HERE / "room-base.json").read_text())["lit"]
+    rnd = random.Random(7)
+    kind, _ = weather()
+    commits = recent_commits()
     o = []
-    R = lambda x, y, ww, hh, fill, extra="": o.append(f'<rect x="{x*U:g}" y="{y*U:g}" width="{ww*U:g}" height="{hh*U:g}" fill="{fill}"{(" " + extra) if extra else ""}/>')
-    rnd = random.Random(11)
-    kind, day = weather()
-    commits, langs = recent_commits(), languages()
+    R = lambda x, y, w, h, fill, extra="": o.append(f'<rect x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" fill="{fill}"{(" " + extra) if extra else ""}/>')
+    an = lambda cls, delay=None, **v: f'class="{cls}" style="' + (f"animation-delay:{delay:.2f}s;" if delay is not None else "") + "".join(f"--{k}:{val};" for k, val in v.items()) + '"'
 
-    # wall and floor
-    R(0, 0, gw, 82, "#1b1a2e")
-    for x in range(0, gw, 8):
-        R(x, 0, 1, 82, "#161528")
-    R(0, 80, gw, 2, "#262544")
-    R(0, 82, gw, 23, "#2a1d14")
-    for i, y in enumerate(range(82, 105, 5)):
-        R(0, y, gw, 0.5, "#1c130d")
-        for x in range((i % 2) * 14, gw, 28):
-            R(x, y, 0.5, 5, "#1c130d")
-    R(66, 87, 88, 12, "#2a2350"); R(66, 89, 88, 1, "#3d3470"); R(66, 96, 88, 1, "#3d3470")  # rug
+    def sprite(x, y, rows, fill, k=1, extra=""):
+        o.append(f'<g fill="{fill}"{(" " + extra) if extra else ""}>')
+        for ry, row in enumerate(rows):
+            cx = 0
+            while cx < len(row):
+                if row[cx] == "#":
+                    n = 1
+                    while cx + n < len(row) and row[cx + n] == "#":
+                        n += 1
+                    o.append(f'<rect x="{x + cx*k:g}" y="{y + ry*k:g}" width="{n*k:g}" height="{k:g}"/>'); cx += n
+                else:
+                    cx += 1
+        o.append("</g>")
 
-    # window: today's New York sky
-    R(8, 10, 52, 44, "#2a2d45"); R(10, 12, 48, 40, "#07101d" if not day else "#3b6ea5")
-    o.append(f'<clipPath id="glass"><rect x="{10*U}" y="{12*U}" width="{48*U}" height="{40*U}"/></clipPath><g clip-path="url(#glass)">')
-    if not day:
-        for _ in range(16):
-            sx, sy = rnd.randint(11, 56), rnd.randint(13, 30)
-            R(sx, sy, 0.5, 0.5, "#dbeafe", f'class="tw" style="animation-delay:{rnd.uniform(0, 4):.1f}s"')
-        R(47, 16, 5, 5, "#f5ecc8"); R(49, 16, 3, 3, "#07101d")  # crescent moon
-    else:
-        R(46, 15, 6, 6, "#fde68a")
-    bx = 10
-    while bx < 58:  # skyline with lit windows
-        bw, bh = rnd.choice([4, 5, 6, 7]), rnd.randint(8, 24)
-        R(bx, 52 - bh, bw, bh, "#0f1a2e" if not day else "#22344f")
-        for wy in range(52 - bh + 2, 51, 3):
-            for wx in range(bx + 1, bx + bw - 1, 2):
-                if rnd.random() < 0.45:
-                    R(wx, wy, 1, 1, "#fbbf24", f'class="tw" style="animation-delay:{rnd.uniform(0, 5):.1f}s"' if rnd.random() < 0.3 else 'opacity="0.85"')
-        bx += bw + rnd.choice([0, 1])
+    # ---- window: stars, a shooting star, a plane, city lights going on and off, today's weather
+    wx, wy, ww, wh = 134, 9, 54, 40
+    o.append('<clipPath id="panes"><rect x="134" y="9" width="25" height="19"/><rect x="161" y="9" width="27" height="19"/><rect x="134" y="30" width="25" height="19"/><rect x="161" y="30" width="27" height="19"/></clipPath>'
+             '<clipPath id="pane1"><rect x="134" y="9" width="25" height="19"/></clipPath><clipPath id="pane2"><rect x="161" y="9" width="27" height="19"/></clipPath>')
+    n = 0
+    while n < 16:
+        sx, sy = rnd.randint(270, 373) / 2, rnd.randint(20, 52) / 2
+        if 158 <= sx <= 161.5 or (140 <= sx <= 152 and sy <= 22) or (171 <= sx <= 177 and sy >= 13):  # mullion, moon, spire
+            continue
+        R(sx, sy, .5, .5, "#e6ecff", an("tw", rnd.uniform(0, 4))); n += 1
+    o.append('<g clip-path="url(#pane1)"><g class="shoot"><rect x="133" y="12" width="2.5" height=".5" fill="#fff"/><rect x="131" y="11.5" width="2" height=".5" fill="#fff" opacity=".5"/></g></g>')
+    o.append('<g clip-path="url(#pane2)"><g class="plane"><rect x="160" y="12" width=".5" height=".5" fill="#ff5a5a" class="blink"/></g></g>')
+    flick = [w for w in lit if not (139 <= w[0] <= 150 and w[1] >= 37) and not 158.5 <= w[0] <= 161.5 and not 26.5 <= w[1] <= 30
+             and (w[2] != "#231d47" or w[1] + 1 <= 38)]
+    for x, y, c in rnd.sample(flick, min(14, len(flick))):
+        R(x, y, .5, 1, c, an("win", -rnd.uniform(0, 20), d=f"{rnd.uniform(9, 20):.1f}s"))
+    o.append('<g clip-path="url(#panes)">')
     if kind in ("cloud", "rain", "snow"):
-        for cx, cy, cl in [(14, 15, 14), (30, 19, 18), (4, 23, 12)]:
-            o.append(f'<g class="drift" style="animation-delay:-{cx}s">'); R(cx, cy, cl, 2, "#55606e"); R(cx + 2, cy - 2, cl - 6, 2, "#55606e"); o.append("</g>")
+        for cx, cy, cl in [(128, 13, 12), (150, 18, 16), (112, 22, 10)]:
+            o.append(f'<g class="drift" style="animation-delay:-{cx % 37}s" fill="#3a3560" opacity=".9"><rect x="{cx}" y="{cy}" width="{cl}" height="2"/><rect x="{cx + 2}" y="{cy - 1.5}" width="{cl - 5}" height="1.5"/></g>')
     if kind in ("rain", "snow"):
-        for _ in range(26):
-            px, d = rnd.randint(10, 57), rnd.uniform(0, 3)
+        for _ in range(22):
+            px, d = rnd.randint(268, 375) / 2, rnd.uniform(0, 3)
             if kind == "rain":
-                R(px, 8, 0.5, 2, "#7dd3fc", f'class="fall" style="animation-delay:-{d:.2f}s;animation-duration:{rnd.uniform(0.7, 1.1):.2f}s"')
+                R(px, 6, .5, 2, "#8fd3ff", f'opacity=".7" class="fall" style="animation-delay:-{d:.2f}s;animation-duration:{rnd.uniform(0.7, 1.1):.2f}s"')
             else:
-                R(px, 8, 1, 1, "#f8fafc", f'class="fall" style="animation-delay:-{d:.2f}s;animation-duration:{rnd.uniform(3, 5):.2f}s"')
+                R(px, 7, .5, .5, "#f8fafc", f'class="fall" style="animation-delay:-{d:.2f}s;animation-duration:{rnd.uniform(3.5, 6):.2f}s"')
     o.append("</g>")
-    R(33, 12, 2, 40, "#2a2d45"); R(10, 31, 48, 2, "#2a2d45"); R(6, 54, 56, 2, "#3a3d5c")
 
-    # name board in a pixel font
-    name = "KRISHIV SETH"
-    R(66, 7, 83, 15, "#1a130c"); R(67, 8, 81, 13, "#e8dcc0")
-    for i, ch in enumerate(name):
-        for ry, row in enumerate(FONT[ch]):
-            for cx, bit in enumerate(row):
-                if bit == "1":
-                    R(72 + i * 6 + cx, 11 + ry, 1, 1, "#1a130c")
+    # ---- posters: the torch flame flickers, a scan line checks the shield, the invader descends and gets shot
+    R(250.5, 10.5, 11, 17, "#3a0a5e")
+    sprite(251.5, 11.5 + 8, TORCH[8:], "#e9e3f5")
+    sprite(251.5, 11.5, TORCH[:8], "#ffd27a", extra='class="fl1"'); sprite(251.5, 11.5, TORCH2, "#ff9d4d", extra='class="fl2"')
+    o.append('<clipPath id="shield"><rect x="272.5" y="13.5" width="9" height="11"/></clipPath><g clip-path="url(#shield)"><rect class="scan" x="272.5" y="12.5" width="9" height="1" fill="#c8ffe0" opacity=".75"/></g>')
+    R(292.5, 10.5, 11, 17, "#070b1c")
+    for sx, sy in [(294, 12), (301.5, 14.5), (296.5, 24), (302.5, 21)]:
+        R(sx, sy, .5, .5, "#5b6aa8")
+    o.append('<g class="inv">'); sprite(292.5, 11.5, ALIEN, "#7dd3fc")
+    sprite(292.5, 18.5, ["...##.##..."], "#7dd3fc", extra='class="legA"'); sprite(292.5, 18.5, ["..##...##.."], "#7dd3fc", extra='class="legB"'); o.append("</g>")
+    R(297.5, 26, 1, 1, "#4ade80"); R(297.75, 24.5, .5, 1.5, "#fef08a", 'class="shot"')
 
-    # clock with a ticking second hand
-    ccx, ccy = 172 * U, 15 * U
-    o.append(f'<circle cx="{ccx}" cy="{ccy}" r="{6.5*U}" fill="#1a130c"/><circle cx="{ccx}" cy="{ccy}" r="{5.5*U}" fill="#e8dcc0"/>'
-             f'<line x1="{ccx}" y1="{ccy}" x2="{ccx}" y2="{ccy - 3.5*U}" stroke="#1a130c" stroke-width="{U}"/><line x1="{ccx}" y1="{ccy}" x2="{ccx + 3*U}" y2="{ccy + 1.5*U}" stroke="#1a130c" stroke-width="{U}"/>'
-             f'<line class="tick" style="transform-origin:{ccx}px {ccy}px" x1="{ccx}" y1="{ccy}" x2="{ccx}" y2="{ccy - 4.5*U}" stroke="#ef4444" stroke-width="{U/2}"/>')
-
-    # monitor scrolling the real git log
-    R(78, 26, 56, 32, "#20262b"); R(80, 28, 52, 28, "#06120c"); R(103, 58, 6, 4, "#20262b"); R(96, 61, 20, 1, "#2c343a")
-    lines = ["$ git log --oneline"] + commits
-    lh, n = 14, len(lines)
-    o.append(f'<clipPath id="scr"><rect x="{80*U + 4}" y="{28*U + 4}" width="{52*U - 8}" height="{28*U - 8}"/></clipPath><g clip-path="url(#scr)"><g class="scroll">')
+    # ---- desk: lamp breathing, chai steam, real commits on the big screen, agents passing work on the small one
+    o.append('<ellipse class="glow" cx="231.5" cy="54" rx="24" ry="18" fill="url(#lampg)"/>')
+    for i, (sx, d) in enumerate([(232, 0), (233, .8), (232.5, 1.6)]):
+        R(sx, 53.5, .5, 1, "#ffffff", an("steam", d))
+    scr = (239.5, 38.5, 31, 17)
+    rows = []
+    for msg in commits:
+        repo, _, text = msg.partition(": ")
+        col = ["#4ade80", "#79b8ff", "#fbbf24", "#f472b6"][sum(map(ord, repo)) % 4]
+        x, segs = 1.5, [(0, 1.5, "#fbbf24")]
+        for word in text.split():
+            ln = min(7, max(1, round(len(word) / 2) / 1.0 * .5 + .5))
+            if x + ln > scr[2] - 2.5:
+                break
+            segs.append((x + 1, ln, col if len(segs) > 1 else "#f0f6fc")); x += ln + 1
+        rows.append(segs)
+    pitch, nrow = 1.5, len(rows)
+    o.append(f'<clipPath id="scr"><rect x="{scr[0] + 1}" y="{scr[1] + 3}" width="{scr[2] - 2}" height="{scr[3] - 4.5}"/></clipPath>')
+    R(scr[0] + 1.5, scr[1] + 1.5, 2, .5, "#fbbf24"); R(scr[0] + 4.5, scr[1] + 1.5, 9, .5, "#fbbf24")
+    o.append(f'<g clip-path="url(#scr)"><g class="scroll">')
     for rep_ in range(2):
-        for i, ln in enumerate(lines):
-            y = 28 * U + 16 + (rep_ * n + i) * lh
-            o.append(t(80 * U + 8, y, ln[:33], 9.5, "#fbbf24" if i == 0 else SGREEN))
+        for i, segs in enumerate(rows):
+            for x, ln, col in segs:
+                R(scr[0] + 1.5 + x, scr[1] + 3.5 + (rep_ * nrow + i) * pitch, ln, .5, col)
     o.append("</g></g>")
-    R(80, 28, 52, 28, "url(#glare)")
+    R(scr[0] + 1.5, scr[1] + scr[3] - 1.5, 1.5, .5, "#4ade80"); R(scr[0] + 3.5, scr[1] + scr[3] - 1.5, .5, .5, "#ffffff", 'class="blink"')
+    hub = (283.5, 49.5)
+    nodes = [(278, 46, "#4ade80"), (289, 46, "#79b8ff"), (277.5, 53, "#fbbf24"), (289.5, 53, "#fb7185"), (283.5, 45, "#a78bfa")]
+    for nx, ny, _ in nodes:
+        o.append(f'<line x1="{hub[0] + .5}" y1="{hub[1] + .5}" x2="{nx + .5}" y2="{ny + .5}" stroke="#2f4a55" stroke-width=".5"/>')
+    for i, (nx, ny, c) in enumerate(nodes):
+        R(hub[0] + .25, hub[1] + .25, .5, .5, c, an("pkt", i * 1.2, dx=f"{nx - hub[0]:g}px", dy=f"{ny - hub[1]:g}px"))
+        R(nx, ny, 1, 1, c, an("node", i * 1.2))
+    R(hub[0] - .25, hub[1] - .25, 1.5, 1.5, "#ffffff")
+    for i in range(3):  # the three small computers under the desk hand a job down the stack
+        R(239.5, 72 + i * 4.5, .5, .5, "#aaffc8", an("led", i * .5))
 
-    # lamp with a breathing glow
-    o.append(f'<polygon class="glow" points="{66*U},{44*U} {76*U},{44*U} {88*U},{62*U} {58*U},{62*U}" fill="#f4c542" opacity="0.12"/>')
-    R(66, 38, 10, 6, "#f4c542"); R(68, 36, 6, 2, "#f4c542"); R(70.5, 44, 1, 16, "#3a3a3a"); R(68, 60, 6, 2, "#3a3a3a")
-    # desk, keyboard, mug with steam, chair
-    R(62, 62, 92, 3, "#7a4a2a"); R(62, 65, 92, 1, "#5a351d"); R(64, 66, 3, 16, "#5a351d"); R(149, 66, 3, 16, "#5a351d"); R(132, 66, 17, 11, "#6a3f23"); R(138, 70, 5, 1, "#c79a6a")
-    R(94, 60, 22, 2, "#2c343a"); R(95, 60.5, 20, 0.5, "#4b5563")
-    R(140, 57, 5, 5, "#e5e7eb"); R(145, 58, 1.5, 3, "#e5e7eb")
-    for i in range(3):
-        R(141 + i, 53 - i, 1, 1, "#9ca3af", f'class="steam" style="animation-delay:{i*0.7:.1f}s"')
-    R(110, 70, 16, 3, "#1f2937"); R(124, 53, 3, 17, "#1f2937"); R(117, 73, 2, 6, "#111827"); R(111, 79, 14, 2, "#111827")
-
-    # shelf of books, one per language, taller for more repos
-    R(156, 44, 42, 2, "#7a4a2a"); R(158, 46, 2, 3, "#5a351d"); R(194, 46, 2, 3, "#5a351d")
-    top = max(c for _, c in langs) if langs else 1
-    for i, (lang, c) in enumerate(langs):
-        bh = 8 + round(8 * c / top)
-        R(158 + i * 5, 44 - bh, 4, bh, LANG_COLORS.get(lang, "#8b949e")); R(158 + i * 5, 44 - bh + 2, 4, 1, "#ffffff", 'opacity="0.35"')
-    R(189, 38, 8, 6, "#111827"); R(191, 36, 3, 2, "#111827"); o.append(f'<circle cx="{193*U}" cy="{41*U}" r="{2*U}" fill="#374151" stroke="#9ca3af" stroke-width="2"/>')  # camera
-    # shelf of trophies, one per hackathon win
-    R(156, 66, 42, 2, "#7a4a2a"); R(158, 68, 2, 3, "#5a351d"); R(194, 68, 2, 3, "#5a351d")
+    # ---- shelves: a glint runs along the trophies, the camera takes a photo, the guitar gets plucked
     for i in range(5):
-        x = 158 + i * 8
-        R(x, 57, 6, 4, "#fbbf24"); R(x - 1, 58, 1, 2, "#fbbf24"); R(x + 6, 58, 1, 2, "#fbbf24"); R(x + 2.5, 61, 1, 3, "#d97706"); R(x + 1, 64, 4, 2, "#d97706")
-        R(x + 1, 58, 1, 2, "#fef3c7", f'class="tw" style="animation-delay:{i*0.9:.1f}s"')
-    # guitar, plant, dumbbell
-    R(205.5, 30, 2, 36, "#5a351d"); R(204.5, 27, 4, 4, "#1a130c"); R(201, 64, 11, 16, "#b45309"); R(202, 62, 9, 2, "#b45309"); R(203, 80, 7, 1, "#b45309")
-    o.append(f'<circle cx="{206.5*U}" cy="{71*U}" r="{2*U}" fill="#1a130c"/>'); R(206.25, 31, 0.5, 44, "#e5e7eb", 'opacity="0.6"')
-    R(22, 72, 10, 10, "#9a4a2a"); R(21, 71, 12, 2, "#b55a36"); R(26.5, 58, 1, 13, "#166534")
-    for lx, ly, lw in [(22, 62, 5), (27, 60, 6), (23, 66, 4), (27, 65, 5), (25, 56, 4)]:
-        R(lx, ly, lw, 2, GREEN)
-    R(38, 92, 12, 1, "#6b7280"); R(37, 90, 2, 5, "#374151"); R(49, 90, 2, 5, "#374151")
-    # a robot vacuum doing laps
-    o.append('<g class="vac">'); R(0, 100, 14, 3, "#4b5563"); R(1, 99, 12, 1, "#6b7280"); R(6, 99, 2, 1, GREEN, 'class="tw"'); o.append("</g>")
+        R(331.5 + i * 10.5, 22, 1, 3, "#fff6c8", an("glint", i * .35))
+    R(359.5, 45.5, .5, .5, "#ff4d3a", 'class="blink"')
+    o.append('<g class="flash"><circle cx="351" cy="43.2" r="5" fill="url(#flashg)"/><rect x="350" y="42.5" width="2" height="1.5" fill="#fff"/></g>')
+    R(388.25, 24, .5, 42, "#f4f6f9", 'class="pluck" opacity=".8"')
+    for i, (nx, d) in enumerate([(382, 0), (384.5, 1.1)]):
+        o.append(f'<g {an("note", d)} fill="#c4b5fd"><rect x="{nx + 1.5}" y="40" width=".5" height="3"/><rect x="{nx + 1.5}" y="40" width="1.5" height=".5"/><rect x="{nx}" y="42.5" width="2" height="1.5"/></g>')
 
-    o.append(t(w - 12, h - 10, "krishivseth.com", 10, "#6b5a4a", anchor="end"))
-    style = (".tw{animation:tw 3.6s ease-in-out infinite}@keyframes tw{0%,100%{opacity:.25}50%{opacity:1}}"
-             f".scroll{{animation:scroll {n*1.6:.0f}s linear infinite}}@keyframes scroll{{to{{transform:translateY(-{n*lh}px)}}}}"
-             ".glow{animation:glow 4s ease-in-out infinite}@keyframes glow{0%,100%{opacity:.09}50%{opacity:.17}}"
-             ".tick{animation:tick 60s steps(60) infinite}@keyframes tick{to{transform:rotate(360deg)}}"
-             ".steam{animation:steam 2.1s ease-out infinite}@keyframes steam{0%{opacity:0;transform:translateY(0)}30%{opacity:.8}100%{opacity:0;transform:translateY(-14px)}}"
-             f".fall{{animation:fall 1s linear infinite}}@keyframes fall{{to{{transform:translateY({46*U}px)}}}}"
-             f".drift{{animation:drift 40s linear infinite}}@keyframes drift{{from{{transform:translateX(-{20*U}px)}}to{{transform:translateX({50*U}px)}}}}"
-             f".vac{{animation:vac 18s ease-in-out infinite alternate}}@keyframes vac{{from{{transform:translateX({56*U}px)}}to{{transform:translateX({178*U}px)}}}}"
+    nscroll = nrow * pitch
+    style = (".tw{animation:tw 3.6s ease-in-out infinite}@keyframes tw{0%,100%{opacity:.15}50%{opacity:1}}"
+             ".blink{animation:bl 1.2s steps(1) infinite}@keyframes bl{50%{opacity:0}}"
+             ".win{opacity:0;animation:win var(--d) steps(1) infinite}@keyframes win{35%{opacity:1}70%{opacity:0}}"
+             ".shoot{opacity:0;animation:shoot 13s linear infinite}@keyframes shoot{0%,88%{opacity:0;transform:translate(0,0)}89%{opacity:1}96%{opacity:1}97%,100%{opacity:0;transform:translate(26px,13px)}}"
+             ".plane{animation:plane 34s linear infinite}@keyframes plane{from{transform:translate(0,0)}60%,100%{transform:translate(30px,-3px)}}"
+             f".fall{{animation:fall 1s linear infinite}}@keyframes fall{{to{{transform:translateY(46px)}}}}"
+             ".drift{animation:drift 46s linear infinite}@keyframes drift{from{transform:translateX(0)}to{transform:translateX(80px)}}"
+             ".fl1{animation:bl .9s steps(1) infinite}.fl2{animation:bl .9s steps(1) infinite;animation-delay:-.45s}"
+             ".scan{animation:scan 5s ease-in-out infinite}@keyframes scan{0%,20%{transform:translateY(0);opacity:0}25%{opacity:.75}60%{transform:translateY(12px);opacity:.75}65%,100%{transform:translateY(12px);opacity:0}}"
+             ".inv{animation:inv 7s steps(1) infinite}@keyframes inv{0%{transform:translateY(0);opacity:1}18%{transform:translateY(1.5px)}36%{transform:translateY(3px)}54%{transform:translateY(4.5px)}72%{transform:translateY(4.5px);opacity:.3}76%{transform:translateY(4.5px);opacity:1}80%{transform:translateY(4.5px);opacity:.3}84%,100%{transform:translateY(4.5px);opacity:0}}"
+             ".legA{animation:bl 1s steps(1) infinite}.legB{animation:bl 1s steps(1) infinite;animation-delay:-.5s}"
+             ".shot{opacity:0;animation:shot 7s linear infinite}@keyframes shot{0%,63%{opacity:0;transform:translateY(0)}64%{opacity:1;transform:translateY(0)}72%{opacity:1;transform:translateY(-3.5px)}73%,100%{opacity:0;transform:translateY(-3.5px)}}"
+             ".glow{animation:glow 4.5s ease-in-out infinite}@keyframes glow{0%,100%{opacity:.25}50%{opacity:.6}}"
+             ".steam{opacity:0;animation:steam 2.4s ease-out infinite}@keyframes steam{0%{opacity:0;transform:translateY(0)}30%{opacity:.7}100%{opacity:0;transform:translate(.5px,-5px)}}"
+             f".scroll{{animation:scroll {nrow*1.4:.1f}s steps({nrow}) infinite}}@keyframes scroll{{to{{transform:translateY(-{nscroll:g}px)}}}}"
+             ".pkt{opacity:0;animation:pkt 6s ease-in-out infinite}@keyframes pkt{0%{opacity:1;transform:translate(0,0)}12%{opacity:1;transform:translate(var(--dx),var(--dy))}13%,100%{opacity:0;transform:translate(var(--dx),var(--dy))}}"
+             ".node{animation:node 6s steps(1) infinite}@keyframes node{0%,11%{opacity:.45}12%{opacity:1}30%,100%{opacity:.45}}"
+             ".led{opacity:0;animation:led 2.4s steps(1) infinite}@keyframes led{0%{opacity:1}20%,100%{opacity:0}}"
+             ".glint{opacity:0;animation:glint 6s steps(1) infinite}@keyframes glint{0%{opacity:1}5%,100%{opacity:0}}"
+             ".flash{opacity:0;animation:flash 11s linear infinite}@keyframes flash{0%,90%{opacity:0}91%{opacity:1}93%{opacity:.2}94%{opacity:.9}97%,100%{opacity:0}}"
+             ".pluck{opacity:0;animation:pluck 8s linear infinite}@keyframes pluck{0%,2%,4%,6%,8%{opacity:.8;transform:translateX(.5px)}1%,3%,5%,7%{opacity:.8;transform:translateX(-.5px)}9%,100%{opacity:0;transform:translateX(0)}}"
+             ".note{opacity:0;animation:note 8s ease-out infinite}@keyframes note{0%{opacity:0;transform:translate(0,0)}4%{opacity:1}30%{opacity:0;transform:translate(-3px,-14px)}100%{opacity:0;transform:translate(-3px,-14px)}}"
              "@media (prefers-reduced-motion: reduce){*{animation:none!important}}")
-    def frame(vx, vw):
-        """The room seen through a window vw px wide starting at vx: the whole room, or a crop for phones."""
-        return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{vw}" height="{h}" viewBox="{vx} 0 {vw} {h}" role="img" aria-label="A pixel-art room: Krishiv Seth\'s desk, with his latest commits on the monitor">'
-                f'<style>{style}</style><defs><clipPath id="room"><rect x="{vx}" width="{vw}" height="{h}" rx="6"/></clipPath>'
-                '<linearGradient id="glare" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.07"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>'
-                f'<g clip-path="url(#room)" shape-rendering="crispEdges">{"".join(o)}</g>'
-                f'<rect x="{vx + 0.5}" y="0.5" width="{vw-1}" height="{h-1}" rx="6" fill="none" stroke="#1e2638"/></svg>')
-    (OUT / "room.svg").write_text(frame(0, w))
-    (OUT / "m-room.svg").write_text(frame(ROOM_CROP[0] * U, ROOM_CROP[1] * U))
-    return kind, day, langs
 
+    def frame(vx, vw):
+        """The room seen through a window vw units wide starting at vx: the whole room, or a crop for phones."""
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{vw * 4}" height="{gh * 4}" viewBox="{vx} 0 {vw} {gh}" role="img" aria-label="A pixel-art room in the evening">'
+                f'<style>{style}</style><defs><clipPath id="room"><rect x="{vx}" width="{vw}" height="{gh}" rx="1.5"/></clipPath>'
+                '<radialGradient id="lampg"><stop offset="0" stop-color="#ffd27a" stop-opacity=".35"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient>'
+                '<radialGradient id="flashg"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>'
+                f'<g clip-path="url(#room)"><image href="data:image/png;base64,{png}" width="{gw}" height="{gh}" style="image-rendering:pixelated"/>'
+                f'<g shape-rendering="crispEdges">{"".join(o)}</g></g>'
+                f'<rect x="{vx + .12}" y=".12" width="{vw - .25}" height="{gh - .25}" rx="1.5" fill="none" stroke="#1e2638" stroke-width=".25"/></svg>')
+    (OUT / "room.svg").write_text(frame(0, gw))
+    (OUT / "m-room.svg").write_text(frame(*ROOM_CROP))
+    return kind, len(commits)
 
 
 # ================================================================ about, stats, buttons
@@ -631,7 +643,7 @@ if __name__ == "__main__":
     for f in OUT.glob("*.svg"):
         f.unlink()
     days = contributions()
-    print("room:", pixel_room())
+    print("room:", night_room())
     about(); stats(days)
     heading("projects", "PROJECTS"); heading("projects", "PROJECTS", PW, "m-")
     for i, p in enumerate(PROJECTS):
