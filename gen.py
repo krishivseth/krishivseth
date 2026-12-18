@@ -161,7 +161,7 @@ def weather():
 LANG_COLORS = {"Qwen-VL": "#a78bfa", "Full-stack": "#f472b6", "AI agents": "#4ade80", "Python": "#3572A5", "TypeScript": "#3178c6", "JavaScript": "#f1e05a", "Go": "#00ADD8", "HTML": "#e34c26", "Jupyter Notebook": "#DA5B0B", "Processing": "#0096D8", "Java": "#b07219", "Rust": "#dea584", "C++": "#f34b7d"}
 
 
-ROOM_CROP = (128, 190)  # phone view of the room: first column and width, in room units (window, gym corner, desk)
+ROOM_VIEW = (118, 278)  # the part of the wide room that is shown: first column and width, in room units
 TORCH = ["....#....", "...##....", "...###...", "..####...", "..#####..", ".######..", ".#######.", "..#####..", ".........", "#########", ".#######.", "..#####..", "...###...", "...###...", "...###..."]
 TORCH2 = [".....#...", "....##...", "...###...", "...####..", "..#####..", "..######.", ".#######.", "..#####.."]
 ALIEN = ["..#.....#..", "...#...#...", "..#######..", ".##.###.##.", "###########", "#.#######.#", "#.#.....#.#"]
@@ -170,11 +170,10 @@ ALIEN = ["..#.....#..", "...#...#...", "..#######..", ".##.###.##.", "##########
 def night_room():
     """The header: the evening room from room_base.py (a PNG, embedded) with everything that moves drawn on top.
 
-    Units are the room's own 396x99 grid. Live parts: today's New York weather in the window, and the
+    Units are the room's own grid. Each group of furniture is drawn at its place in the wide room and moved by
+    the layout's offset, so the same animation fits the wide room and the restacked phone room. Live parts: today's New York weather in the window, and the
     monitor, where every bar is one word of a real recent commit message.
     """
-    gw, gh = 396, 99
-    png = base64.b64encode((HERE / "room-base.png").read_bytes()).decode()
     lit = json.loads((HERE / "room-base.json").read_text())["lit"]
     rnd = random.Random(7)
     kind, _ = weather()
@@ -197,6 +196,7 @@ def night_room():
                     cx += 1
         o.append("</g>")
 
+    o.append("<g transform=\"translate({win})\">")
     # ---- window: stars, a shooting star, a plane, city lights going on and off, today's weather
     wx, wy, ww, wh = 134, 9, 54, 40
     o.append('<clipPath id="panes"><rect x="134" y="9" width="25" height="19"/><rect x="161" y="9" width="27" height="19"/><rect x="134" y="30" width="25" height="19"/><rect x="161" y="30" width="27" height="19"/></clipPath>'
@@ -226,6 +226,7 @@ def night_room():
                 R(px, 7, .5, .5, "#f8fafc", f'class="fall" style="animation-delay:-{d:.2f}s;animation-duration:{rnd.uniform(3.5, 6):.2f}s"')
     o.append("</g>")
 
+    o.append("</g><g transform=\"translate({frames})\">")
     # ---- posters: the torch flame flickers, a scan line checks the shield, the invader descends and gets shot
     R(250.5, 10.5, 11, 17, "#3a0a5e")
     sprite(251.5, 11.5 + 8, TORCH[8:], "#e9e3f5")
@@ -238,6 +239,7 @@ def night_room():
     sprite(292.5, 18.5, ["...##.##..."], "#7dd3fc", extra='class="legA"'); sprite(292.5, 18.5, ["..##...##.."], "#7dd3fc", extra='class="legB"'); o.append("</g>")
     R(297.5, 26, 1, 1, "#4ade80"); R(297.75, 24.5, .5, 1.5, "#fef08a", 'class="shot"')
 
+    o.append("</g><g transform=\"translate({desk})\">")
     # ---- desk: lamp breathing, chai steam, real commits on the big screen, agents passing work on the small one
     o.append('<ellipse class="glow" cx="231.5" cy="54" rx="24" ry="18" fill="url(#lampg)"/>')
     for i, (sx, d) in enumerate([(232, 0), (233, .8), (232.5, 1.6)]):
@@ -275,15 +277,18 @@ def night_room():
     for i in range(3):  # the three small computers under the desk hand a job down the stack
         R(239.5, 72 + i * 4.5, .5, .5, "#aaffc8", an("led", i * .5))
 
+    o.append("</g><g transform=\"translate({shelf})\">")
     # ---- shelves: a glint runs along the trophies, the camera takes a photo, the guitar gets plucked
     for i in range(5):
         R(331.5 + i * 10.5, 22, 1, 3, "#fff6c8", an("glint", i * .35))
     R(359.5, 45.5, .5, .5, "#ff4d3a", 'class="blink"')
     o.append('<g class="flash"><circle cx="351" cy="43.2" r="5" fill="url(#flashg)"/><rect x="350" y="42.5" width="2" height="1.5" fill="#fff"/></g>')
+    o.append("</g><g transform=\"translate({guitar})\">")
     R(388.25, 24, .5, 42, "#f4f6f9", 'class="pluck" opacity=".8"')
     for i, (nx, d) in enumerate([(382, 0), (384.5, 1.1)]):
         o.append(f'<g {an("note", d)} fill="#c4b5fd"><rect x="{nx + 1.5}" y="40" width=".5" height="3"/><rect x="{nx + 1.5}" y="40" width="1.5" height=".5"/><rect x="{nx}" y="42.5" width="2" height="1.5"/></g>')
 
+    o.append("</g>")
     nscroll = nrow * pitch
     style = (".tw{animation:tw 3.6s ease-in-out infinite}@keyframes tw{0%,100%{opacity:.15}50%{opacity:1}}"
              ".blink{animation:bl 1.2s steps(1) infinite}@keyframes bl{50%{opacity:0}}"
@@ -309,17 +314,22 @@ def night_room():
              ".note{opacity:0;animation:note 8s ease-out infinite}@keyframes note{0%{opacity:0;transform:translate(0,0)}4%{opacity:1}30%{opacity:0;transform:translate(-3px,-14px)}100%{opacity:0;transform:translate(-3px,-14px)}}"
              "@media (prefers-reduced-motion: reduce){*{animation:none!important}}")
 
-    def frame(vx, vw):
-        """The room seen through a window vw units wide starting at vx: the whole room, or a crop for phones."""
+    def frame(base, view=None):
+        """One layout of the room: its picture from room_base.py, with the moving parts shifted to match."""
+        meta = json.loads((HERE / f"{base}.json").read_text())
+        gw, gh = meta["size"]
+        vx, vw = view or (0, gw)
+        png = base64.b64encode((HERE / f"{base}.png").read_bytes()).decode()
+        moving = "".join(o).format(**{k: f"{dx} {dy}" for k, (dx, dy) in meta["layout"].items()})
         return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{vw * 4}" height="{gh * 4}" viewBox="{vx} 0 {vw} {gh}" role="img" aria-label="A pixel-art room in the evening">'
                 f'<style>{style}</style><defs><clipPath id="room"><rect x="{vx}" width="{vw}" height="{gh}" rx="1.5"/></clipPath>'
                 '<radialGradient id="lampg"><stop offset="0" stop-color="#ffd27a" stop-opacity=".35"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient>'
                 '<radialGradient id="flashg"><stop offset="0" stop-color="#fff" stop-opacity=".9"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient></defs>'
                 f'<g clip-path="url(#room)"><image href="data:image/png;base64,{png}" width="{gw}" height="{gh}" style="image-rendering:pixelated"/>'
-                f'<g shape-rendering="crispEdges">{"".join(o)}</g></g>'
+                f'<g shape-rendering="crispEdges">{moving}</g></g>'
                 f'<rect x="{vx + .12}" y=".12" width="{vw - .25}" height="{gh - .25}" rx="1.5" fill="none" stroke="#1e2638" stroke-width=".25"/></svg>')
-    (OUT / "room.svg").write_text(frame(0, gw))
-    (OUT / "m-room.svg").write_text(frame(*ROOM_CROP))
+    (OUT / "room.svg").write_text(frame("room-base", ROOM_VIEW))
+    (OUT / "m-room.svg").write_text(frame("room-base-m"))
     return kind, len(commits)
 
 

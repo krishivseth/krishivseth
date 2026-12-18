@@ -1,10 +1,18 @@
 """Evening pixel-art room for the profile header, drawn once into room-base.png (792x198, two pixels per unit of a 396x99 grid).
 Needs numpy. gen.py embeds the PNG and draws the moving parts on top, so this only reruns when the room itself changes.
-Run: python3 room_base.py"""
+Two layouts: the wide room (room-base.png) and a taller, narrower one for phones (room-base-m.png) with the same
+furniture restacked: window and shelves on top, posters under them, then the desk between the gym corner and the guitar.
+Run: python3 room_base.py          (wide)
+     python3 room_base.py phone    (phone)"""
 import json, math, pathlib, random, struct, sys, zlib
 import numpy as np
 
-S, GW, GH = 2, 396, 99
+PHONE = len(sys.argv) > 1 and sys.argv[1] == "phone"
+# where each group of furniture sits, as an offset from its place in the wide room
+LAYOUT = ({"win": (-122, 0), "shelf": (-239, 0), "frames": (-186, 54), "desk": (-163, 54), "gym": (-135, 54), "guitar": (-247, 54)} if PHONE
+          else {k: (0, 0) for k in ("win", "shelf", "frames", "desk", "gym", "guitar")})
+S, GW, GH = (2, 150, 153) if PHONE else (2, 396, 99)
+SHIFT = (0, 0)
 FW, FH = GW * S, GH * S
 rnd = random.Random(6)
 hx = lambda h: np.array([int(h[i:i + 2], 16) for i in (1, 3, 5)], float)
@@ -15,7 +23,7 @@ def R(x, y, w, h, c, a=1.0):
     if ROOM:
         sx, sy, dx, dy, k, clip = ROOM
         x, y, w, h = dx + (x - sx) * k, dy + (y - sy) * k, max(w * k, P), max(h * k, P)
-        cx0, cy0, cx1, cy1 = [round(v * S) for v in clip]
+    x, y = x + SHIFT[0], y + SHIFT[1]
     x0, y0, x1, y1 = max(cx0, round(x * S)), max(cy0, round(y * S)), min(cx1, round((x + w) * S)), min(cy1, round((y + h) * S))
     if x1 > x0 and y1 > y0: img[y0:y1, x0:x1] = img[y0:y1, x0:x1] * (1 - a) + (hx(c) if isinstance(c, str) else c) * a
 P = 1 / S
@@ -43,7 +51,7 @@ def sprite(x, y, rows, col, k=1):
             if ch in col and col[ch] is not None: R(x + rx * k, y + ry * k, k, k, col[ch])
 
 
-G, FL = 84, 77
+G, FL = 84, GH - 22
 TINT, LAMP = (0.24, 0.27, 0.43), 0.85
 PCX, PCY, PR = 52, 90, 40        # LinkedIn's photo circle on this grid, measured from a screenshot
 WALL, WALL2 = "#ece7da", "#e3ddcd"
@@ -61,7 +69,9 @@ while y < GH:
     for x in range((i % 2) * 22, GW, 44): R(x, y, .5, 4.5, "#946537")
     for _ in range(30): R(rnd.uniform(0, GW), y + rnd.uniform(1, 4), rnd.uniform(2, 6), .5, "#ba8857", 0.6)
     y += 4.5; i += 1
+SHIFT = LAYOUT["desk"]
 R(206, 87, 100, 9, "#2c5f48"); R(206, 88.5, 100, .5, "#e9dfc0"); R(206, 94, 100, .5, "#e9dfc0"); R(206, 87, 100, .5, "#3a7a5c")
+SHIFT = LAYOUT["win"]
 
 # ---- window, bike, plants
 wx, wy, ww, wh = 134, 9, 54, 40
@@ -95,17 +105,19 @@ R(wx + ww / 2 - 1, wy, 2, wh, "#fbf7ee"); R(wx, wy + wh / 2 - 1, ww, 2, "#fbf7ee
 R(wx - 6, wy + wh + 3, ww + 12, 2.5, "#fbf7ee"); R(wx - 6, wy + wh + 5.5, ww + 12, .5, "#c9c1ab")
 for i in range(40): 
     xs = wx + 6 + i * .9; pass
-base = img.copy()
 # small plant on the window sill
 R(140, 47, 8, 5, "#c8643c"); R(139.5, 46.5, 9, 1.5, "#dd7a4e")
 for cx, cy, rx_, ry_, c in [(141, 44, 3, 1.8, G2), (146.5, 43, 3, 1.8, G1), (143.5, 40.5, 2.6, 2, G3)]: ell(cx, cy, rx_, ry_, c)
+SHIFT = (0, 0)
+base = img.copy()
 ROOM = None
 def unpaint(x, y, w, h):                             # put the background back (used to trim a shape)
     sx, sy, dx, dy, k, _ = ROOM
+    dx, dy = dx + SHIFT[0], dy + SHIFT[1]
     x0, y0, x1, y1 = round((dx + (x - sx) * k) * S), round((dy + (y - sy) * k) * S), round((dx + (x - sx + w) * k) * S), round((dy + (y - sy + h) * k) * S)
     img[y0:y1, x0:x1] = base[y0:y1, x0:x1]
 # ---- desk block: posters, trophies, desk, monitors, chair, camera, dumbbell
-ROOM = (272, 8, 192, 8, 1, (0, 0, GW, GH))
+ROOM = (272, 8, 192, 8, 1, (0, 0, GW, GH)); SHIFT = LAYOUT["desk"]
 WOOD, WOOD_D = "#9a6638", "#74491f"
 # desk, three small computers under it
 DT = 60
@@ -124,7 +136,7 @@ R(326, DT - 1.5, 18, 1.5, "#d9dde3"); R(326.5, DT - 1.5, 17, .5, "#f4f6f9")
 NAVY = "#262b52"
 R(326, 64, 18, 11, NAVY); ell(335, 64, 9, 3, NAVY, top_only=True); R(327.5, 65.5, 15, .5, "#3a4078"); R(324.5, 75, 21, 2.5, "#1c2040"); R(334, 77.5, 2, 4, "#1d2128"); R(328, 81.5, 14, 1, "#1d2128"); R(327.5, 82.5, 2, 1.5, "#1d2128"); R(340.5, 82.5, 2, 1.5, "#1d2128")
 
-ROOM = None
+ROOM = None; SHIFT = LAYOUT["frames"]
 
 # ---- five matching frames above the desk: Mumbai, Jaipur, NYU, security, SpaceGunner
 GATE = [".#...#...#.", "###########", "###########", "####...####", "#.##...##.#", "#.#.....#.#", "#.#.....#.#", "###.....###"]
@@ -143,7 +155,7 @@ for i, (art, bg, c, gnd) in enumerate([(GATE, "#ffd9a0", "#b9843f", "#8fc7d9"), 
         sprite(fx + 2.5 + (11 - w) / 2, FY0 + 2.5 + (17 - len(art)) / 2, art, {"#": c, ".": None} if art is not SHIELD else {"#": c, ".": "#f4fff8"}, 1)
 
 # ---- right bay: two matching shelves (trophies above, camera below), guitar as the bookend
-ROOM = (302, 18, 327, 16, 1, (0, 0, GW, GH))
+ROOM = (302, 18, 327, 16, 1, (0, 0, GW, GH)); SHIFT = LAYOUT["shelf"]
 
 # trophy shelf
 R(302, 32, 56, 2, WOOD); R(302, 34, 56, .5, WOOD_D); R(305, 34.5, 1.5, 3, WOOD_D); R(353.5, 34.5, 1.5, 3, WOOD_D)
@@ -166,7 +178,7 @@ R(370, 47, 8, 5, "#c8643c"); R(369.5, 46.5, 9, 1.5, "#dd7a4e")
 for cx, cy, rx_, ry_, c in [(371, 44, 3, 1.8, G2), (376.5, 43, 3, 1.8, G1), (373.5, 40.5, 2.6, 2, G3)]: ell(cx, cy, rx_, ry_, c)
 
 # a dumbbell rack and a protein tub, under the window
-ROOM = (333, 0, 138, 0, 1, (0, 0, GW, GH))
+ROOM = (333, 0, 138, 0, 1, (0, 0, GW, GH)); SHIFT = LAYOUT["gym"]
 R(332, 86, 47, .5, "#8f633a", 0.6)
 ST, ST2 = "#3b4048", "#59606c"
 def dumbbell(x, y, hw, hh):                       # side view: head, handle, head; y is the bottom
@@ -196,32 +208,19 @@ R(sx0, 80, 5.5, 10, "#e8ecf0"); R(sx0 + .5, 90, 4.5, .5, "#c3c9d1"); R(sx0, 84.5
 for k in range(4): R(sx0 + 3, 81.5 + k * 2, 1.5, .5, "#8a909a")
 R(sx0 - .5, 77.5, 6.5, 2.5, "#16181d"); R(sx0 - .5, 77.5, 6.5, .5, "#4a515c"); R(sx0 + 1.5, 76, 3, 1.5, "#16181d"); R(sx0 + 4, 75, 1.5, 1, "#16181d")
 
-ROOM = None
+ROOM = None; SHIFT = LAYOUT["guitar"]
 gx_ = 388.5
 R(gx_ - 1, 24, 2, 40, "#5a351d"); R(gx_ - 2, 18.5, 4, 6, "#2a1a10"); ell(gx_, 74, 7, 7.5, "#d0802c"); ell(gx_, 64, 5, 4.5, "#d0802c"); ell(gx_ - 2, 71, 2.5, 3, "#e39a48", 0.7)
 ell(gx_, 68, 2, 2, "#2a1a10"); R(gx_ - .25, 24, .5, 42, "#f4f6f9", 0.7); R(gx_ - 3, 76, 6, 1.5, "#2a1a10")
 
-# ---- left: a nearer wall panel, with the profile photo as a round framed portrait hanging on it
-def leaf(bx_, by_, ang, L, Wd, c, c2):
-    a = math.radians(ang); ca, sa = math.cos(a), -math.sin(a)
-    for fy in range(0, FH):
-        for fx in range(max(0, int((bx_ - L - 2) * S)), min(FW, int((bx_ + L + 2) * S))):
-            dx_, dy_ = fx / S - bx_, fy / S - by_
-            u, v = dx_ * ca + dy_ * sa, -dx_ * sa + dy_ * ca
-            if 0 <= u <= L:
-                t = u / L; lim = Wd / 2 * math.sin(math.pi * min(1, t * 1.15) ** 0.8) ** 0.75 if t > 0.12 else .8
-                if abs(v) <= lim:
-                    col = c2 if abs(v) < .45 else (c if v < 0 else tuple(hx(c) * 0.86))
-                    if t > 0.2 and abs(v) > 1 and int(u * 0.55) % 3 == 0 and abs(abs(v) - lim * 0.55) < .35: col = c2
-                    img[fy, fx] = hx(col) if isinstance(col, str) else col
-for ang, L, Wd, c in [(176, 66, 20, "#2f7a3e"), (22, 74, 20, "#2f7a3e"), (156, 78, 24, "#3f9b4f"), (42, 84, 24, "#3f9b4f"), (134, 86, 26, "#56b866"), (64, 90, 26, "#2f7a3e"), (112, 92, 27, "#3f9b4f"), (88, 94, 27, "#56b866")]:
-    leaf(60, 108, ang, L, Wd, c, "#245f31")
+SHIFT = (0, 0)
 
 # what gives off its own light at night: the sky through the glass, both screens, the lamp shade
 E = np.zeros((FH, FW), bool)
-gy0, gy1, gx0, gx1 = wy * S, (wy + wh) * S, wx * S, (wx + ww) * S
+gy0, gy1, gx0, gx1 = [round(v * S) for v in (wy + LAYOUT["win"][1], wy + wh + LAYOUT["win"][1], wx + LAYOUT["win"][0], wx + ww + LAYOUT["win"][0])]
 E[gy0:gy1, gx0:gx1] = (img[gy0:gy1, gx0:gx1] == glass[gy0:gy1, gx0:gx1]).all(2)
 for ex_, ey_, ew_, eh_ in [(239.5, 38.5, 31, 17), (275.5, 43.5, 16, 12), (225.5, 45, 12, 3), (227, 43, 9, 2), (227, 48, 9, .5)]:
+    ex_, ey_ = ex_ + LAYOUT["desk"][0], ey_ + LAYOUT["desk"][1]
     E[round(ey_ * S):round((ey_ + eh_) * S), round(ex_ * S):round((ex_ + ew_) * S)] = True
 # soft drop shadows behind everything that is not background
 mask = (np.abs(img - base).sum(axis=2) > 24)
@@ -234,18 +233,18 @@ vig = 1 - 0.10 * np.clip(np.hypot((xx - FW / 2) / (FW / 2), (yy - FH / 2) / (FH 
 img = img * vig[..., None]
 
 # evening: dim everything to a cool blue, then let the desk lamp and the screens light what is near them
-ux, uy = xx / S, yy / S
+ux, uy = xx / S - LAYOUT["desk"][0], yy / S - LAYOUT["desk"][1]
 night = img * np.array(TINT)
 L = np.floor(LAMP * np.exp(-(np.hypot(ux - 231.5, uy - 54) / 29) ** 2) * 12) / 12        # stepped, so the glow stays pixel art
 img2 = night + (img * np.array([1.0, 0.9, 0.72]) - night) * L[..., None]
 M = np.floor(np.exp(-(np.hypot(ux - 262, uy - 48) / 22) ** 2) * 6) / 6
 img2 += np.array([6, 16, 26]) * M[..., None]
-for i in range(40):                                                                      # moonlight across the floor
+for i in range(0 if PHONE else 40):                                                                 # moonlight across the floor
     xs = wx + 6 + i * .9; y0 = round((FL + i * .55) * S); img2[y0:y0 + 1, round(xs * S):round(min(xs + 70, 230) * S)] += np.array([5, 8, 16])
 img = np.where(E[..., None], img, img2)
 HERE = pathlib.Path(__file__).parent
-(HERE / "room-base.json").write_text(json.dumps({"lit": LIT}))
-out = sys.argv[1] if len(sys.argv) > 1 else str(HERE / "room-base.png")
+(HERE / ("room-base-m.json" if PHONE else "room-base.json")).write_text(json.dumps({"lit": LIT, "size": [GW, GH], "layout": LAYOUT}))
+out = str(HERE / ("room-base-m.png" if PHONE else "room-base.png"))
 U = 1
 
 big = np.clip(img, 0, 255).astype(np.uint8).repeat(U, 0).repeat(U, 1)
